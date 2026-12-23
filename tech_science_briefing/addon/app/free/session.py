@@ -34,7 +34,8 @@ LOG = logging.getLogger(__name__)
 PER_SECTION, PER_PUBLISHER = 3, 2
 BATCH = 15  # số tin mỗi lượt AI: đủ ít lượt mà câu trả lời không bị cắt
 RETRY_WAITS = (20, 60, 120)  # giây chờ trước mỗi lần gọi lại khi AI quá tải
-OVERLOADED = ("HA_HTTP_500", "HA_HTTP_502", "HA_HTTP_503", "HA_HTTP_504")
+# HA_UNREACHABLE gồm cả trường hợp AI treo, không trả lời trong thời hạn.
+OVERLOADED = ("HA_HTTP_500", "HA_HTTP_502", "HA_HTTP_503", "HA_HTTP_504", "HA_UNREACHABLE")
 P = Phase
 
 

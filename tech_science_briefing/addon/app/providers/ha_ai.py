@@ -14,6 +14,7 @@ import aiohttp
 from .base import ProviderError
 
 BASE = "http://supervisor/core/api"
+ASK_SECONDS = 120  # bình thường 15 đến 30 giây; lâu hơn là AI đang treo
 ENTITY = re.compile(r"ai_task\.[a-z0-9_]+")
 
 
@@ -43,7 +44,7 @@ class HomeAssistantAI:
         if not ENTITY.fullmatch(entity):
             raise ProviderError("BAD_ENTITY")
         r = await self._call("POST", "/services/ai_task/generate_data?return_response",
-                             {"task_name": task, "entity_id": entity, "instructions": text}, 240)
+                             {"task_name": task, "entity_id": entity, "instructions": text}, ASK_SECONDS)
         try:
             data = r["service_response"]["data"]
         except (KeyError, TypeError) as err:

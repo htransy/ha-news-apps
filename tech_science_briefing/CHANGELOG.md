@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 1.1.2 (23/12/2026)
+
+- Bản Miễn phí: AI treo không trả lời cũng được chờ rồi gọi lại như khi báo quá tải. Mỗi lượt gọi chờ tối đa 2 phút thay vì 4 phút.
+
 ## 1.1.1 (23/12/2026)
 
 - Bản Miễn phí: khi AI quá tải, app chờ 20, 60 rồi 120 giây và gọi lại, thay vì bỏ luôn phần Điểm chính. Có AI dự phòng thì gọi AI dự phòng trước, không phải chờ.
