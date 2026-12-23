@@ -325,8 +325,11 @@ def test_web_and_mqtt_switch(free):
     async def go():
         async with TestClient(TestServer(d.app())) as c:
             pages = {p: await (await c.get(p)).text() for p in ("/", "/report", "/history", "/evidence", f"/evidence/{r['run_id']}", "/config")}
-            assert "10/10" in pages["/"] and "10/10" in pages["/history"] and "/30" not in pages["/"] + pages["/history"]
+            assert "10/10" in pages["/"] and "10/10" in pages["/history"] and "/30" not in pages["/"].replace("chuẩn 27/30", "") + pages["/history"]
             assert "Bộ tiêu chí miễn phí" in pages["/evidence"] and "ai_task.z" in pages["/config"] and "Chưa có API key trả phí" in pages["/config"]
+            for p in ("/", "/config"):
+                assert 'id="mode" data-mode="free"' in pages[p] and "ai_task.z" in pages[p]
+            assert pages["/"].count("<li class=") == 10
             assert (await c.get("/ready")).status == 200
             src = await (await c.get(f"/api/source/{r['run_id']}/S001")).json()
             assert src["id"] == "S001"

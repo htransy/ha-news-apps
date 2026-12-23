@@ -29,13 +29,31 @@ document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click",
   b.disabled = true;
   if (await post("api/command", {action: b.dataset.cmd})) setTimeout(() => location.reload(), 900); else b.disabled = false;
 }));
-document.querySelectorAll("form[data-config]").forEach(f => f.addEventListener("submit", async ev => {
+document.querySelectorAll("form[data-config]").forEach(f => f.addEventListener("submit", ev => {
   ev.preventDefault();
   const values = {};
   for (const i of f.elements) if (i.name) values[i.name] = i.type === "checkbox" ? i.checked : i.value;
-  if (values.mode === "paid" && !confirm("Chế độ Có phí gọi API tính tiền ở mỗi lần chạy, kể cả lần chạy theo lịch. Chuyển sang Có phí?")) return;
-  if (await post("api/config", {scope: f.dataset.config, values}) && values.mode) setTimeout(() => location.reload(), 900);
+  post("api/config", {scope: f.dataset.config, values});
 }));
+
+// Thanh trượt chế độ: trượt ngay khi ấn, bị từ chối thì trượt về chỗ cũ kèm lý do.
+const mode = $("#mode");
+if (mode) {
+  const note = $("#mode-message"), sides = [...mode.querySelectorAll("button")];
+  const slide = to => { mode.dataset.mode = to; sides.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === to))); };
+  sides.forEach(b => b.addEventListener("click", async () => {
+    const from = mode.dataset.mode, to = b.dataset.mode;
+    if (to === from) return;
+    if (to === "paid" && !confirm("Chế độ Có phí gọi API tính tiền ở mỗi lần chạy, kể cả lần chạy theo lịch. Chuyển sang Có phí?")) return;
+    slide(to); sides.forEach(x => { x.disabled = true; });
+    try {
+      const r = await fetch("api/config", {method: "POST", headers: {"Content-Type": "application/json", "X-CSRF": csrf}, body: JSON.stringify({scope: "mode", values: {mode: to}})});
+      note.textContent = (await r.json()).message;
+      if (r.ok) return setTimeout(() => location.reload(), 900);
+    } catch { note.textContent = "Không đổi được chế độ, thử lại."; }
+    setTimeout(() => { slide(from); sides.forEach(x => { x.disabled = false; }); }, 350);
+  }));
+}
 
 const live = $("#live");
 if (live) {
