@@ -8,11 +8,24 @@ import pytest
 from app.controller import RunRejected
 from app.free import notes
 from app.free.report import CRITERIA
+from app.free.session import RETRY_WAITS, FreeSession
 from app.providers.base import ProviderError
 from app.providers.factory import build_providers
 from app.providers.mock import MockFreeAI
 from app.state_machine import GuardFailed, Phase, StateMachine
 from helpers import controller, phases, report_md, report_model, run, settings
+
+
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch):
+    """Ghi lại các lần chờ AI thay vì chờ thật."""
+    seen = []
+
+    async def pause(self, seconds):
+        self.check()
+        seen.append(seconds)
+    monkeypatch.setattr(FreeSession, "_pause", pause)
+    return seen
 
 
 def free(tmp_path, ai=None, world=None, **kw):
@@ -117,7 +130,7 @@ def test_without_ai_the_news_list_still_comes_out(tmp_path):
     assert "Robotics fixture story" in md
 
 
-def test_backup_ai_takes_over(tmp_path):
+def test_backup_ai_takes_over(tmp_path, pauses):
     ai = MockFreeAI()
     ai.error = lambda ent, n: ProviderError("HA_HTTP_500") if ent == "ai_task.gia_lap" else None
     ctl, _ = free(tmp_path, ai)
@@ -125,6 +138,38 @@ def test_backup_ai_takes_over(tmp_path):
     assert r["score_total"] == 10
     assert sum(e == "ai_task.gia_lap" for e, _, _ in ai.prompts) == 2  # lỗi 2 lần thì thôi gọi
     assert "ai_task.gia_lap lỗi HA_HTTP_500" in report_md(ctl, r["id"])
+    assert pauses == []  # có AI dự phòng thì không phải chờ
+
+
+def test_overloaded_ai_is_asked_again(tmp_path, pauses):
+    """Lỗi từng gặp trên máy thật: AI trả 503 đúng lượt cuối, bản tin mất phần Điểm chính."""
+    ai = MockFreeAI()
+    broken = []
+
+    def error(ent, n):
+        if '"diem_chinh"' in ai.prompts[-1][2] and len(broken) < 2:
+            broken.append(n)
+            return ProviderError("HA_HTTP_500")
+        return None
+    ai.error = error
+    ctl, _ = free(tmp_path, ai)
+    ctl.set_ai(["ai_task.gia_lap"])
+    r = run(ctl)
+    assert (r["score_total"], pauses) == (10, list(RETRY_WAITS[:2]))
+    assert "HA_HTTP_500" not in report_md(ctl, r["id"])  # đã khắc phục nên không báo là hạn chế
+
+
+@pytest.mark.parametrize(("code", "waits", "calls"), [
+    ("HA_HTTP_500", list(RETRY_WAITS), len(RETRY_WAITS) + 2), ("HA_HTTP_401", [], 2)])
+def test_dead_ai_does_not_wait_forever(tmp_path, pauses, code, waits, calls):
+    ai = MockFreeAI()
+    ai.error = lambda ent, n: ProviderError(code)
+    ctl, _ = free(tmp_path, ai)
+    ctl.set_ai(["ai_task.gia_lap"])
+    r = run(ctl)
+    assert (r["status"], r["score_total"]) == ("approved", 9)
+    assert (pauses, len(ai.prompts)) == (waits, calls)
+    assert f"ai_task.gia_lap lỗi {code}" in report_md(ctl, r["id"])
 
 
 @pytest.mark.parametrize("reply", ["không phải JSON", "[]", '{"E1": 5}', "{hỏng"])

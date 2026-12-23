@@ -1,5 +1,13 @@
 # Báo cáo kiểm thử
 
+## Bản 1.1.1, ngày 23/12/2026
+
+233 kiểm thử đạt: đơn vị 172, tích hợp 58 (free 33), đầu cuối 3. ruff và bandit không báo lỗi.
+
+Lỗi được sửa: trên Home Assistant thật, Google AI trả 503 ở lượt gọi cuối nên bản tin 1.1.0 thiếu Điểm chính (9/10). Ba kiểm thử mới dựng lại lỗi này, trường hợp AI hỏng hẳn và lỗi không nên thử lại. Việc chờ thật khi Google quá tải chưa gặp lại trên máy thật.
+
+Cũng trên máy thật: cài 1.1.0 từ kho GitHub đạt; thông báo ghi đúng điểm "9.0/10".
+
 ## Bản 1.1.0, ngày 23/12/2026
 
 | Nhóm | Kết quả |

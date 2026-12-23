@@ -4,7 +4,7 @@ Mở **Cài đặt → Ứng dụng → Tech Science Briefing → Cấu hình**.
 
 ## Chế độ
 
-Đổi bằng thanh trượt trong trang app hoặc `select.tech_science_briefing_mode`. Có hiệu lực từ lần chạy sau; lần đang chạy giữ chế độ cũ. Bản Miễn phí không dùng `llm_*`, `search_*`, `critic_*`. AI cho bản Miễn phí chọn trong trang app (AI chính và AI dự phòng), dùng khoảng 4 lượt gọi mỗi bản tin.
+Đổi bằng thanh trượt trong trang app hoặc `select.tech_science_briefing_mode`. Có hiệu lực từ lần chạy sau; lần đang chạy giữ chế độ cũ. Bản Miễn phí không dùng `llm_*`, `search_*`, `critic_*`. AI cho bản Miễn phí chọn trong trang app (AI chính và AI dự phòng), dùng khoảng 4 lượt gọi mỗi bản tin. AI quá tải thì app chờ rồi gọi lại tối đa 3 lần, bản tin ra trễ thêm khoảng 3 phút rưỡi.
 
 ## Tùy chọn
 

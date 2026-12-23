@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 1.1.1 (23/12/2026)
+
+- Bản Miễn phí: khi AI quá tải, app chờ 20, 60 rồi 120 giây và gọi lại, thay vì bỏ luôn phần Điểm chính. Có AI dự phòng thì gọi AI dự phòng trước, không phải chờ.
+
 ## 1.1.0 (23/12/2026)
 
 - Thanh trượt **Miễn phí / Có phí** ở đầu trang Tổng quan, mặc định Miễn phí. Chưa có khóa thì không bật được Có phí.

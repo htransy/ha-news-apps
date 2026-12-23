@@ -1,7 +1,7 @@
 # Khai báo app (add-on) cho Home Assistant Supervisor.
 # Mỗi lần nâng cấp: tăng "version" ở đây và SOFTWARE_VERSION trong app/version.py.
 name: Tech Science Briefing
-version: "1.1.0"
+version: "1.1.1"
 slug: tech_science_briefing
 description: Bản tin Công nghệ và Khoa học buổi sáng, có kiểm chứng nguồn và cổng nghiệm thu bằng mã
 arch:
