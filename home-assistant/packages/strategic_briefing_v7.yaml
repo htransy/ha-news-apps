@@ -1,0 +1,153 @@
+# Bản tin chiến lược V7: lịch, nút bấm, thông báo. Mọi việc dài do add-on xử lý.
+# Các sensor và binary_sensor strategic_briefing_v7_* do add-on tạo qua MQTT Discovery.
+
+input_boolean:
+  strategic_briefing_v7_enabled:
+    name: "Bản tin V7: bật lịch hằng ngày"
+    icon: mdi:calendar-clock
+  strategic_briefing_v7_notify_on_success:
+    name: "Bản tin V7: báo khi ĐẠT"
+    icon: mdi:bell-check
+  strategic_briefing_v7_notify_on_failure:
+    name: "Bản tin V7: báo khi lỗi hoặc KHÔNG ĐẠT"
+    icon: mdi:bell-alert
+
+input_datetime:
+  # Không đặt initial để giờ đã chỉnh còn nguyên sau khởi động lại; lần đầu được đặt 06:08 bởi automation bên dưới.
+  strategic_briefing_v7_run_time:
+    name: "Bản tin V7: giờ chạy"
+    icon: mdi:clock-outline
+    has_date: false
+    has_time: true
+
+input_button:
+  strategic_briefing_v7_run_now:
+    name: "Bản tin V7: chạy ngay"
+    icon: mdi:play-circle
+  strategic_briefing_v7_retry_last:
+    name: "Bản tin V7: chạy lại"
+    icon: mdi:replay
+
+automation:
+  - id: strategic_briefing_v7_first_setup
+    alias: "Bản tin V7 00: đặt mặc định lần đầu"
+    description: "Chỉ chạy khi giờ chạy chưa từng được đặt (helper mới tạo có giá trị 00:00:00 hoặc unknown và chưa bấm nút nào)."
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: automation_reloaded
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ states('input_datetime.strategic_briefing_v7_run_time') in ['unknown', '00:00:00'] }}
+    actions:
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.strategic_briefing_v7_run_time
+        data:
+          time: "06:08:00"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.strategic_briefing_v7_notify_on_failure
+
+  - id: strategic_briefing_v7_daily
+    alias: "Bản tin V7 01: chạy hằng ngày"
+    mode: single
+    triggers:
+      - trigger: time
+        at: input_datetime.strategic_briefing_v7_run_time
+    conditions:
+      - condition: state
+        entity_id: input_boolean.strategic_briefing_v7_enabled
+        state: "on"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: strategic_briefing_v7/command
+          qos: "1"
+          retain: false
+          payload: >-
+            {{ {'action': 'run', 'reason': 'scheduled', 'report_date': 'auto', 'force': false,
+                'ts': now().timestamp(), 'command_id': 'sched-' ~ now().strftime('%Y%m%d-%H%M')} | to_json }}
+      - if:
+          - condition: template
+            value_template: "{{ states('binary_sensor.strategic_briefing_v7_running') in ['unknown', 'unavailable'] }}"
+          - condition: state
+            entity_id: input_boolean.strategic_briefing_v7_notify_on_failure
+            state: "on"
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: strategic_briefing_v7
+              title: "Bản tin V7: add-on không phản hồi"
+              message: "Đã tới giờ chạy nhưng add-on đang tắt hoặc mất MQTT. Kiểm tra add-on Bản tin chiến lược V7."
+
+  - id: strategic_briefing_v7_manual
+    alias: "Bản tin V7 02: chạy ngay"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_button.strategic_briefing_v7_run_now
+        not_from: "unavailable"
+        not_to:
+          - "unavailable"
+          - "unknown"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: strategic_briefing_v7/command
+          qos: "1"
+          retain: false
+          payload: >-
+            {{ {'action': 'run', 'reason': 'manual', 'report_date': 'auto', 'force': false,
+                'ts': now().timestamp(), 'command_id': 'manual-' ~ now().strftime('%Y%m%d-%H%M%S-%f')} | to_json }}
+
+  - id: strategic_briefing_v7_retry
+    alias: "Bản tin V7 03: chạy lại, tạo bản sửa đổi"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: input_button.strategic_briefing_v7_retry_last
+        not_from: "unavailable"
+        not_to:
+          - "unavailable"
+          - "unknown"
+    actions:
+      - action: mqtt.publish
+        data:
+          topic: strategic_briefing_v7/command
+          qos: "1"
+          retain: false
+          payload: >-
+            {{ {'action': 'retry', 'reason': 'manual_retry', 'report_date': 'auto', 'force': true,
+                'ts': now().timestamp(), 'command_id': 'retry-' ~ now().strftime('%Y%m%d-%H%M%S-%f')} | to_json }}
+
+  - id: strategic_briefing_v7_notify
+    alias: "Bản tin V7 04: thông báo kết quả"
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: mqtt
+        topic: strategic_briefing_v7/event
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set d = trigger.payload_json %}
+          {% if d.type == 'rejected' %}{{ d.code != 'duplicate' and is_state('input_boolean.strategic_briefing_v7_notify_on_failure', 'on') }}
+          {% elif d.status == 'passed' %}{{ is_state('input_boolean.strategic_briefing_v7_notify_on_success', 'on') }}
+          {% else %}{{ is_state('input_boolean.strategic_briefing_v7_notify_on_failure', 'on') }}{% endif %}
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: strategic_briefing_v7
+          title: >-
+            {% set d = trigger.payload_json %}
+            Bản tin V7: {{ 'lệnh bị từ chối' if d.type == 'rejected' else 'ĐẠT' if d.status == 'passed'
+              else 'KHÔNG ĐẠT' if d.outcome == 'not_passed' else 'bị dừng' if d.status == 'aborted' else 'thất bại' }}
+          message: >-
+            {% set d = trigger.payload_json %}
+            {% if d.type == 'rejected' %}{{ d.message }}
+            {% elif d.status == 'passed' %}Ngày {{ d.report_date }}, {{ d.score }}/30. Mở Bản tin chiến lược ở thanh bên.
+            {% else %}Ngày {{ d.report_date }}. {{ d.error }} Bản ĐẠT gần nhất vẫn được giữ nguyên.{% endif %}

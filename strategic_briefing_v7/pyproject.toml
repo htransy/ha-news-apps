@@ -1,0 +1,12 @@
+[tool.ruff]
+line-length = 180
+target-version = "py313"
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101", "S110", "S603", "B008"]
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+"app/web/server.py" = ["E501"]  # chuỗi HTML
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

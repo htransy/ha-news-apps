@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.db*
+options.json
+handoff.md
+HANDOFF*
+.env
