@@ -21,7 +21,7 @@ from ..modes import LABELS, ModeSwitch
 from ..research.modules import DATA
 from ..storage import Storage, max_score
 from ..util import REDACTOR, dumps, to_local
-from ..validation.gates import CRITERIA
+from ..validation.gates import CRITERIA, PASS_SCORE
 from .render import STATIC, report_body, toc_html
 
 log = logging.getLogger("web")
@@ -192,6 +192,39 @@ class Dashboard:
             "latest_report": rep(last),
         }
 
+    def mode_switch(self) -> str:
+        """Thanh trượt Miễn phí / Có phí, cùng thiết kế với app Bản tin Khoa Học Công Nghệ."""
+        now = self.cfg.mode
+        notes = {"free": "RSS và số liệu công khai, 10 tiêu chí riêng", "paid": f"API key riêng, theo handoff.md, chuẩn {PASS_SCORE}/30"}
+        sides = "".join(f'<button type="button" data-mode="{k}" aria-pressed="{str(k == now).lower()}"><b>{LABELS[k]}</b><small>{notes[k]}</small></button>' for k in LABELS)
+        hint = "" if self.modes.paid_provider() else "Chưa có API key trả phí nên chưa bật được Có phí."
+        return (
+            f'<div class="mode" id="mode" data-mode="{now}" role="group" aria-label="Chế độ bản tin"><span class="thumb" aria-hidden="true"></span>{sides}</div>'
+            f'<p id="mode-message" class="muted" role="status">{hint}</p>'
+        )
+
+    async def ai_picker(self) -> str:
+        if self.cfg.mode != "free":
+            return ""
+        known = await self.ha.ai_entities() if self.ha else []
+        out = ""
+        for k, label in AI_LABELS.items():
+            cur = getattr(self.cfg, k)
+            opts = "".join(f'<option value="{e(o)}"{" selected" if o == cur else ""}>{e(o) or "Không dùng"}</option>' for o in dict.fromkeys(["", *known, cur]))
+            out += f'<label><span>{label}</span><select name="{k}">{opts}</select></label>'
+        return (
+            f'<section><h2>AI miễn phí để tóm tắt</h2><form data-config="app" class="inline">{out}<button>Lưu</button></form>'
+            '<p class="muted">Lấy từ AI Task có sẵn trong Home Assistant, app không giữ key. Không chọn thì bản tin vẫn có tin và số liệu, chỉ thiếu tóm tắt. Chỉ gửi tiêu đề, trích đoạn RSS và số liệu công khai, không gửi danh mục. '
+            "Với Google AI: chỉ thật sự miễn phí khi key thuộc project chưa bật thanh toán, app không tự kiểm tra được.</p></section>"
+        )
+
+    def free_checks(self, run_id: str) -> str:
+        marks = "".join(
+            f'<li class="{"ok" if c["ok"] else "warn"}"><b>{"Đạt" if c["ok"] else "Chưa đạt"}</b><span>{e(c["name"])}{" (bắt buộc)" if c["required"] else ""}</span><small>{e(c["detail"])}</small></li>'
+            for c in self.db.get_data(run_id, "validation", {}).get("checks", [])
+        )
+        return f'<section><h2>10 tiêu chí bản Miễn phí</h2><ul class="checks">{marks}</ul></section>' if marks else ""
+
     async def home(self, req: web.Request) -> web.Response:
         s = await asyncio.to_thread(self.state)
         a, ok, last = s["latest_attempt"], s["latest_success"], s["latest_report"]
@@ -207,8 +240,6 @@ class Dashboard:
         free = self.cfg.mode == "free"
         if not self.cfg.spec_path.exists():
             warn += '<section class="alert"><strong>Chưa có đặc tả handoff.md</strong><p>Bản Miễn phí vẫn chạy nhưng thiếu mục danh mục; bản Có phí không chạy được. Chép tệp vào app_configs/&lt;tên app&gt;/strategic_briefing_v7/handoff.md trên Home Assistant.</p></section>'
-        if free and not self.cfg.free_ai_entity:
-            warn += '<section class="alert"><strong>Chưa chọn AI miễn phí</strong><p>Bản tin vẫn có tin và số liệu, nhưng không có tóm tắt. Chọn ở trang Cấu hình.</p></section>'
         if not free and not self.cfg.api_key():
             warn += f'<section class="alert"><strong>Chưa có API key cho {e(self.cfg.provider)}</strong><p>Nhập ở tab Cấu hình của add-on trong Home Assistant.</p></section>'
         cost = "0 USD (chế độ Miễn phí)" if a["provider"] == "free" else "Không rõ giá model" if a["cost_usd"] is None else f"{a['cost_usd']:.2f} USD (ước tính)"
@@ -216,8 +247,8 @@ class Dashboard:
             ("Ngày báo cáo", e(a["report_date"] or "Chưa có")),
             ("Bắt đầu", e(a["started"] or "Chưa có")),
             ("Thời lượng", dur_text(a["duration_s"])),
-            ("Nhà cung cấp và model", e(f"{a['provider']} / {a['model']}" if a["provider"] else "Chưa có")),
-            ("Chế độ hiện tại", f'<a href="config">{LABELS[self.cfg.mode]}</a>'),
+            ("Chế độ lần chạy này", {"free": "Miễn phí", "mock": "Chạy thử", None: "Chưa có", "": "Chưa có"}.get(a["provider"], "Có phí")),
+            ("AI đã dùng", e(a["model"])) if a["provider"] == "free" else ("Nhà cung cấp và model", e(f"{a['provider']} / {a['model']}" if a["provider"] else "Chưa có")),
             ("Điểm chất lượng", f"{a['score']}/{a['max_score']}" if a["score"] is not None else "Chưa có"),
             ("Số vòng sửa", str(a["rounds"] or 0)),
             ("Chi phí", cost if a["run_id"] else "Chưa có"),
@@ -227,7 +258,7 @@ class Dashboard:
         if a["provider"] == "free":  # các mục chỉ có nghĩa với bản Có phí
             facts = [f for f in facts if f[0] not in ("handoff.md", "Token", "Số vòng sửa")]
         body = (
-            f'<section class="status" id="live" data-active="{int(active)}"><div class="row"><h1>Bản tin chiến lược</h1>'
+            f'{self.mode_switch()}<section class="status" id="live" data-active="{int(active)}"><div class="row"><h1>Bản tin chiến lược</h1>'
             f"{badge(a['outcome'] if a['outcome'] and not active else a['status'])}</div>"
             f'<div class="bar"><progress id="bar" max="100" value="{a["progress"] or 0}"></progress><span id="pct">{a["progress"] or 0}%</span></div>'
             f'<p id="detail" class="muted">{e(a["detail"] or "")}</p>'
@@ -236,7 +267,11 @@ class Dashboard:
             f'<button class="ghost" data-cmd="cancel"{"" if active else " disabled"}>Dừng</button><a class="btn ghost" href="log">Xem log</a></div></section>{warn}'
             f'<section class="pair"><div><h2>Bản ĐẠT gần nhất</h2><p>{link(ok, "Chưa có bản nào đạt")}</p></div>'
             f"<div><h2>Bản phát hành gần nhất</h2><p>{link(last, 'Chưa có')} {badge(last['outcome']) if last else ''}</p></div></section>"
-            '<section><h2>Lần chạy gần nhất</h2><dl class="facts">' + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in facts) + "</dl></section>"
+            '<section><h2>Lần chạy gần nhất</h2><dl class="facts">'
+            + "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in facts)
+            + "</dl></section>"
+            + (await asyncio.to_thread(self.free_checks, a["run_id"]) if a["provider"] == "free" and a["run_id"] else "")
+            + await self.ai_picker()
         )
         return self.page(req, "Bản tin chiến lược", body, "home")
 
@@ -496,13 +531,8 @@ class Dashboard:
             "retention_days": "Giữ dữ liệu thô của lần chạy lỗi (ngày, 0 là mãi mãi)",
         }
         fields = []
-        ai = await self.ha.ai_entities() if self.ha else []
-        free_fields = []
         for k, rule in EDITABLE.items():
             if k in AI_LABELS:
-                known = list(dict.fromkeys(["", *ai, c[k]]))
-                opts = "".join(f'<option value="{e(o)}"{" selected" if o == c[k] else ""}>{e(o) or "Không dùng"}</option>' for o in known)
-                free_fields.append(f'<label><span>{AI_LABELS[k]}</span><select name="{k}">{opts}</select></label>')
                 continue
             if k == "provider" and c[k] not in rule:
                 continue  # đang chạy mock: bấm Lưu không được âm thầm đổi nhà cung cấp
@@ -524,22 +554,13 @@ class Dashboard:
             )
         else:
             sched = '<p class="muted">Chưa đọc được các helper strategic_briefing_v7 trong Home Assistant. Kiểm tra package đã được nạp.</p>'
-        ready = self.modes.paid_provider()
-        radios = "".join(f'<option value="{m}"{" selected" if m == self.cfg.mode else ""}>{t}</option>' for m, t in LABELS.items())
-        mode_form = (
-            f'<form data-config="mode"><label><span>Chế độ bản tin</span><select name="mode">{radios}</select></label><button>Đổi chế độ</button></form>'
-            f'<p class="muted">Miễn phí: RSS, số liệu công khai, tiêu chí riêng thang 10. Có phí: nghiên cứu sâu theo handoff.md, thang 30, trần {self.cfg.max_cost_usd:g} USD mỗi lần chạy. '
-            f"{'Đã có API key trả phí.' if ready else 'Chưa có API key trả phí nên chưa bật được Có phí.'}</p>"
-        )
         yes = lambda b: "Đã đặt" if b else "Chưa đặt"  # noqa: E731
         return self.page(
             req,
             "Cấu hình",
             (
-                f"<section><h1>Cấu hình</h1><h2>Chế độ</h2>{mode_form}</section>"
-                f'<section><h2>Bản Miễn phí</h2><form data-config="app">{"".join(free_fields)}<button>Lưu</button></form>'
-                '<p class="muted">Chỉ gửi tiêu đề, trích đoạn RSS và số liệu công khai cho AI, không gửi danh mục. Với Google AI: chỉ thật sự miễn phí khi key thuộc project chưa bật thanh toán.</p></section>'
-                f'<section><h2>Lịch và thông báo</h2>{sched}</section><section><h2>Bản Có phí: mô hình và giới hạn</h2><form data-config="app">{"".join(fields)}<button>Lưu</button></form>'
+                f"{self.mode_switch()}{await self.ai_picker()}"
+                f'<section><h1>Cấu hình</h1><h2>Lịch và thông báo</h2>{sched}</section><section><h2>Bản Có phí: mô hình và giới hạn</h2><form data-config="app">{"".join(fields)}<button>Lưu</button></form>'
                 '<p class="muted">Áp dụng từ lần chạy kế tiếp.</p></section>'
                 f'<section><h2>Bí mật</h2><dl class="facts"><div><dt>Anthropic API key</dt><dd>{yes(c["anthropic_api_key"])}</dd></div><div><dt>OpenAI API key</dt><dd>{yes(c["openai_api_key"])}</dd></div></dl>'
                 '<p class="muted">Chỉ nhập ở tab Cấu hình của add-on. Trang này không bao giờ hiển thị giá trị.</p></section>'
