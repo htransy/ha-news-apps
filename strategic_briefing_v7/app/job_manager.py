@@ -86,7 +86,11 @@ class JobManager:
             if db.execute("SELECT 1 FROM commands WHERE command_id=?", (cid,)).fetchone():
                 return no("duplicate", "Lệnh này đã được xử lý")
             active = db.execute("SELECT run_id FROM runs WHERE status NOT IN ('passed','failed','aborted') LIMIT 1").fetchone()
-            passed = db.execute("SELECT 1 FROM reports WHERE report_date=? AND outcome='passed' AND is_test=0", (today,)).fetchone()
+            passed = db.execute(
+                "SELECT 1 FROM reports WHERE report_date=? AND outcome='passed' AND is_test=0"
+                " AND (run_id IN (SELECT run_id FROM runs WHERE provider='free'))=?",  # bản miễn phí không chặn bản có phí và ngược lại
+                (today, int(self.cfg.mode == "free")),
+            ).fetchone()
             run_id = None
             if action == "cancel":
                 if active:

@@ -47,7 +47,7 @@ def claude(*msgs, **cfg):
         sent.append({**kw, "messages": list(kw["messages"])})
         return Stream(queue.pop(0))
 
-    c = Config(anthropic_api_key="k", **cfg)
+    c = Config(mode="paid", anthropic_api_key="k", **cfg)
     m = Meter(c)
     return AnthropicProvider(c, m, N(beta=N(messages=N(stream=stream)))), sent, m
 
@@ -115,7 +115,7 @@ def test_budget_blocks_next_call():
 
 def gpt(resp):
     sent = []
-    c = Config(provider="openai", openai_api_key="k")
+    c = Config(mode="paid", provider="openai", openai_api_key="k")
     return OpenAIProvider(c, Meter(c), N(responses=N(create=lambda **k: sent.append(k) or resp))), sent
 
 

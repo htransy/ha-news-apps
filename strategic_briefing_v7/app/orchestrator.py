@@ -200,7 +200,7 @@ class _Run:
 
     def _load_previous(self) -> None:
         """Phân biệt bản ĐẠT gần nhất với bản phát hành gần nhất (có thể KHÔNG ĐẠT)."""
-        ok, last = self.db.latest_success(), self.db.latest_report()
+        ok, last = self.db.previous_paid()
         src = last or ok
         self.prev_rows = {r["code"]: r for r in (self.db.get_data(src["run_id"], "handoff", {}) if src else {}).get("rows", [])}
         if not src:

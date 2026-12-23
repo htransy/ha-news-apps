@@ -116,6 +116,8 @@ class SourceBag:
 
 
 def create(cfg: Config, meter: Meter) -> Provider:
+    if cfg.mode != "paid":  # khóa cuối: chế độ Miễn phí không bao giờ tạo được nhà cung cấp trả phí
+        raise ProviderError("Đang ở chế độ Miễn phí, không gọi nhà cung cấp trả phí")
     if not cfg.api_key():
         raise ProviderError(f"Thiếu API key cho {cfg.provider}. Nhập ở tab Cấu hình của add-on.")
     if cfg.provider == "anthropic":

@@ -8,6 +8,7 @@ import ipaddress
 import re
 import socket
 import ssl
+import zlib
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 OFFICIAL = (
@@ -132,6 +133,10 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
 
 
 def fetch_text(url: str, max_bytes: int = 2_000_000, timeout: float = 15.0) -> str:
+    return strip_html(fetch_raw(url, max_bytes, timeout))
+
+
+def fetch_raw(url: str, max_bytes: int = 2_000_000, timeout: float = 15.0) -> str:
     """GET thuần, không cookie, không JavaScript. 401/403/CAPTCHA thì dừng, không tìm cách vượt."""
     for _ in range(4):
         host, port, ip = check_url(url)
@@ -144,7 +149,7 @@ def fetch_text(url: str, max_bytes: int = 2_000_000, timeout: float = 15.0) -> s
                 headers={
                     "Host": host,
                     "User-Agent": "Mozilla/5.0 (compatible; source-check/1.0)",
-                    "Accept": "text/html,text/plain,application/json",
+                    "Accept": "text/html,text/plain,application/json,application/xml,application/rss+xml",
                     "Accept-Encoding": "identity",
                 },
             )
@@ -160,8 +165,13 @@ def fetch_text(url: str, max_bytes: int = 2_000_000, timeout: float = 15.0) -> s
             raw = r.read(max_bytes + 1)
             if len(raw) > max_bytes:
                 raise BlockedURL("Trang vượt giới hạn kích thước")
-            return strip_html(raw.decode("utf-8", "replace"))
-        except (OSError, http.client.HTTPException) as e:
+            if raw[:2] == b"\x1f\x8b":  # có máy chủ vẫn nén dù đã xin identity; giới hạn cả kích thước sau giải nén
+                z = zlib.decompressobj(31)
+                raw = z.decompress(raw, max_bytes)
+                if z.unconsumed_tail:
+                    raise BlockedURL("Trang vượt giới hạn kích thước")
+            return raw.decode("utf-8", "replace")
+        except (OSError, http.client.HTTPException, zlib.error) as e:
             raise BlockedURL(f"Lỗi mạng: {type(e).__name__}") from e
         finally:
             conn.close()

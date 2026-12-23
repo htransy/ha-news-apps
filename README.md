@@ -1,6 +1,6 @@
 # HA News Apps
 
-Kho app (add-on) Home Assistant tạo bản tin tự động bằng mô hình ngôn ngữ, có sổ bằng chứng và cổng kiểm định bằng mã.
+Kho app (add-on) Home Assistant tạo bản tin tự động, có nguồn cho từng tin và cổng kiểm định bằng mã.
 
 | App | Mô tả |
 |---|---|
@@ -13,8 +13,16 @@ Trạng thái: thử nghiệm. Chưa kiểm chứng chất lượng với mô h�
 2. Cài app, bật "Show in sidebar". Cần Mosquitto broker.
 3. Chép [package YAML](home-assistant/packages/strategic_briefing_v7.yaml) vào `/config/packages/`, kiểm tra cấu hình, nạp lại helper và automation.
 4. Chép đặc tả của bạn vào `app_configs/<slug của app>/strategic_briefing_v7/handoff.md`. Cấu trúc tối thiểu: [spec_sample.md](strategic_briefing_v7/tests/fixtures/spec_sample.md).
-5. Tab Configuration: chọn `provider`, nhập API key, lưu, khởi động lại app. Chọn `mock` để thử không tốn phí.
-6. Chạy tay một bản, xem chi phí ở tab Lịch sử, rồi mới bật lịch (mặc định 06:08).
+5. Mở app, trang Cấu hình, chọn chế độ (bảng dưới). Chạy tay một bản rồi mới bật lịch (mặc định 06:08).
+
+| | Miễn phí (mặc định) | Có phí |
+|---|---|---|
+| Nguồn | RSS các báo, số liệu công khai | AI tự tìm và đọc web |
+| AI | Tùy chọn, qua AI Task của Home Assistant | Anthropic hoặc OpenAI, cần API key ở tab Configuration |
+| handoff.md | Chỉ cần cho mục danh mục | Bắt buộc |
+| Chuẩn | 10 tiêu chí riêng, đạt từ 7 | Thang 30, đạt từ 27 |
+
+Dùng Google AI ở bản Miễn phí: chỉ thật sự miễn phí khi API key thuộc project chưa bật thanh toán. App không tự kiểm tra được điều này.
 
 ## Nâng cấp
 Tăng `version` trong `config.yaml` và `app/__init__.py`, ghi CHANGELOG, đẩy lên nhánh `main`. Home Assistant tự báo có bản mới; bấm Update.

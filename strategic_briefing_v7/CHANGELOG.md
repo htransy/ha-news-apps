@@ -1,4 +1,9 @@
 # Changelog
+## 7.2.0 (23/12/2026)
+- Công tắc **Miễn phí / Có phí**, mặc định Miễn phí. Đổi ở trang Cấu hình hoặc `select.strategic_briefing_v7_mode`. Bản cũ nâng lên sẽ chuyển sang Miễn phí.
+- Miễn phí: RSS các báo, số liệu công khai, danh mục tính tại chỗ, bộ tiêu chí riêng thang 10; AI Task của Home Assistant là tùy chọn, có AI dự phòng, hỏng AI vẫn ra bản tin.
+- Có phí: luồng cũ, thang 30. Chỉ bật được khi đã có API key; chế độ Miễn phí khóa không cho tạo nhà cung cấp trả phí.
+- Package: thông báo ghi đúng thang điểm. Cần chép lại package YAML.
 ## 7.1.0 (23/12/2026)
 - Phát hành qua kho GitHub.
 - `handoff.md` không còn kèm trong image: chép vào thư mục cấu hình của app. Trang Tổng quan báo nếu thiếu.

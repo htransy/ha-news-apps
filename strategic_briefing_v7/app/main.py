@@ -10,8 +10,10 @@ import signal
 from aiohttp import web
 
 from . import __version__, config, spec
+from .free.briefing import FreeBriefing
 from .ha_api import HomeAssistant
 from .job_manager import JobManager
+from .modes import LABELS, ModeRunner, ModeSwitch
 from .mqtt_bridge import MqttBridge
 from .orchestrator import Orchestrator
 from .storage import Storage
@@ -27,21 +29,23 @@ async def main() -> None:
     setup_logging(cfg.data_dir / "logs", cfg.log_level)
     storage = Storage(cfg.data_dir)
     config.apply_edits(cfg, storage.settings())
-    log.info("Strategic Briefing %s, provider %s, model %s", __version__, cfg.provider, cfg.effective_model())
+    log.info("Strategic Briefing %s, chế độ %s, provider %s, model %s", __version__, LABELS[cfg.mode], cfg.provider, cfg.effective_model())
     try:
         spec.ensure_seeded(cfg.spec_path, cfg.seed_spec_path)
         log.info("Đặc tả SHA-256 %s", spec.load(cfg.spec_path).sha256)
     except (spec.SpecError, OSError) as e:
         log.error("Đặc tả chưa dùng được: %s", e)
 
-    jobs = JobManager(cfg, storage, Orchestrator(cfg, storage))
-    bridge = MqttBridge(storage, jobs.submit)
-    jobs.on_change, jobs.on_finish = bridge.publish_state, bridge.finished
     ha = HomeAssistant()
     REDACTOR.add(ha.token)
+    modes = ModeSwitch(cfg, storage)
+    runner_ = ModeRunner(cfg, storage, FreeBriefing(cfg, storage, ha.ask_ai if ha.token else None), Orchestrator(cfg, storage))
+    jobs = JobManager(cfg, storage, runner_)
+    bridge = MqttBridge(storage, jobs.submit, modes=modes)
+    jobs.on_change, jobs.on_finish = bridge.publish_state, bridge.finished
 
     dev_peers = {"127.0.0.1"} if os.environ.get("SBV7_DEV") == "1" else None
-    dash = Dashboard(cfg, storage, jobs, ha if ha.token else None, lambda: {"mqtt": bridge.connected.is_set()}, dev_peers)
+    dash = Dashboard(cfg, storage, jobs, ha if ha.token else None, lambda: {"mqtt": bridge.connected.is_set()}, dev_peers, modes, bridge.publish_state)
     runner = web.AppRunner(dash.app(), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1" if dev_peers else "0.0.0.0", PORT).start()  # noqa: S104  chỉ trong mạng add-on, middleware lọc theo IP

@@ -149,5 +149,5 @@ automation:
           message: >-
             {% set d = trigger.payload_json %}
             {% if d.type == 'rejected' %}{{ d.message }}
-            {% elif d.status == 'passed' %}Ngày {{ d.report_date }}, {{ d.score }}/30. Mở Bản tin chiến lược ở thanh bên.
+            {% elif d.status == 'passed' %}Ngày {{ d.report_date }}, {{ d.score }}/{{ d.max_score | default(30) }}. Mở Bản tin chiến lược ở thanh bên.
             {% else %}Ngày {{ d.report_date }}. {{ d.error }} Bản ĐẠT gần nhất vẫn được giữ nguyên.{% endif %}

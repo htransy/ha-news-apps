@@ -27,7 +27,7 @@ def no_net(url):
 
 @pytest.fixture
 def cfg(tmp_path):
-    return Config(provider="mock", data_dir=tmp_path / "data", spec_path=tmp_path / "cfg" / "handoff.md", seed_spec_path=SPEC)
+    return Config(mode="paid", provider="mock", data_dir=tmp_path / "data", spec_path=tmp_path / "cfg" / "handoff.md", seed_spec_path=SPEC)
 
 
 @pytest.fixture

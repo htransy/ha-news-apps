@@ -98,7 +98,7 @@ def test_mqtt_flow(env, db):
     cl = FakeMqtt()
     b = MqttBridge(db, jobs.submit, cl)
     b._on_connect(cl, None, None, SimpleNamespace(is_failure=False))
-    assert cl.subs == [f"{ROOT}/command"] and cl.out[0][0] == DISCOVERY
+    assert cl.subs == [f"{ROOT}/command", f"{ROOT}/mode/set"] and cl.out[0][0] == DISCOVERY
     jobs.on_finish = b.finished
     run()
     b.publish_state()
@@ -106,7 +106,7 @@ def test_mqtt_flow(env, db):
     assert last[f"{ROOT}/status"]["status"] == "passed" and last[f"{ROOT}/latest"]["score"] == 28
     assert [r for t, _, r in cl.out if t == f"{ROOT}/event"] == [False]
     n = len(db.runs())
-    msg = lambda p, retain=False: SimpleNamespace(payload=p, retain=retain)  # noqa: E731
+    msg = lambda p, retain=False: SimpleNamespace(topic=f"{ROOT}/command", payload=p, retain=retain)  # noqa: E731
     for p in (b"\xff", b"[]", b"{", b"x" * 5000):
         b._on_message(cl, None, msg(p))
     b._on_message(cl, None, msg(json.dumps({"action": "retry", "command_id": "ret-1"}).encode(), True))
@@ -117,11 +117,13 @@ def test_mqtt_flow(env, db):
 
 def test_discovery_entities_match_requirements():
     c = discovery()["cmps"]
-    want = {f"sensor.strategic_briefing_v7_{k}" for k in ("status", "progress", "latest_report_date", "latest_success_date", "quality_score", "last_duration", "last_error")} | {
-        f"binary_sensor.strategic_briefing_v7_{k}" for k in ("passed", "running")
-    }
+    want = (
+        {f"sensor.strategic_briefing_v7_{k}" for k in ("status", "progress", "latest_report_date", "latest_success_date", "quality_score", "last_duration", "last_error")}
+        | {f"binary_sensor.strategic_briefing_v7_{k}" for k in ("passed", "running")}
+        | {"select.strategic_briefing_v7_mode"}
+    )
     assert {x["default_entity_id"] for x in c.values()} == want
-    assert len({x["unique_id"] for x in c.values()}) == 9 and len(STATUSES) == 13
+    assert len({x["unique_id"] for x in c.values()}) == 10 and len(STATUSES) == 13
 
 
 class Loader(yaml.SafeLoader):
@@ -169,6 +171,7 @@ def test_addon_config_schema_matches():
 
 def test_run_script_keeps_supervisor_env_and_version_in_sync():
     from app import __version__
+
     raw = (ADDON / "run.sh").read_bytes()
     assert raw.startswith(b"#!/usr/bin/with-contenv sh\n") and b"\r" not in raw
     assert yaml.safe_load((ADDON / "config.yaml").read_text("utf-8"))["version"] == __version__

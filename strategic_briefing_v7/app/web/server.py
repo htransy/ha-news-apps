@@ -9,6 +9,7 @@ import logging
 import re
 import secrets
 import time
+from collections.abc import Callable
 from typing import Any
 
 from aiohttp import web
@@ -16,8 +17,9 @@ from aiohttp import web
 from .. import __version__
 from ..config import EDITABLE, Config, validate_edit
 from ..job_manager import JobManager
+from ..modes import LABELS, ModeSwitch
 from ..research.modules import DATA
-from ..storage import Storage
+from ..storage import Storage, max_score
 from ..util import REDACTOR, dumps, to_local
 from ..validation.gates import CRITERIA
 from .render import STATIC, report_body, toc_html
@@ -41,6 +43,7 @@ STATUS_VI = {
     "aborted": "Bị dừng",
     "not_passed": "KHÔNG ĐẠT",
 }
+AI_LABELS = {"free_ai_entity": "AI tóm tắt", "free_ai_fallback": "AI dự phòng"}
 HA_ENTITIES = {
     "enabled": ("input_boolean", "strategic_briefing_v7_enabled"),
     "run_time": ("input_datetime", "strategic_briefing_v7_run_time"),
@@ -86,7 +89,18 @@ def dur_text(s: int | None) -> str:
 
 
 class Dashboard:
-    def __init__(self, cfg: Config, storage: Storage, jobs: JobManager, ha: Any = None, ready: Any = None, allow_peers: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        cfg: Config,
+        storage: Storage,
+        jobs: JobManager,
+        ha: Any = None,
+        ready: Any = None,
+        allow_peers: set[str] | None = None,
+        modes: ModeSwitch | None = None,
+        on_config: Callable[[], None] = lambda: None,
+    ) -> None:
+        self.modes, self.on_config = modes or ModeSwitch(cfg, storage), on_config
         self.cfg, self.db, self.jobs, self.ha = cfg, storage, jobs, ha
         self.ready_check = ready or (lambda: {})
         self.peers = INGRESS_PEERS if allow_peers is None else allow_peers
@@ -164,7 +178,7 @@ class Dashboard:
         run = self.db.latest_attempt() or {}
         ok, last = self.db.latest_success(), self.db.latest_report()
         keep = ("run_id", "report_date", "status", "progress", "detail", "provider", "model", "score", "rounds", "outcome", "error", "spec_sha256", "spec_version", "cost_usd")
-        rep = lambda r: {k: r[k] for k in ("id", "report_date", "revision", "score", "outcome")} if r else None  # noqa: E731
+        rep = lambda r: {k: r[k] for k in ("id", "report_date", "revision", "score", "outcome")} | {"max_score": max_score(r)} if r else None  # noqa: E731
         return {
             "latest_attempt": {
                 **{k: run.get(k) for k in keep},
@@ -172,6 +186,7 @@ class Dashboard:
                 "started": to_local(run.get("started_at")),
                 "duration_s": duration(run) if run else None,
                 "usage": json.loads(run["usage"]) if run.get("usage") else {},
+                "max_score": max_score(run),
             },
             "latest_success": rep(ok),
             "latest_report": rep(last),
@@ -187,31 +202,37 @@ class Dashboard:
             warn = f'<section class="alert"><strong>{head}</strong><p>{e(a["error"] or "")}</p></section>'
 
         def link(r: dict[str, Any] | None, none: str) -> str:
-            return f'<a href="report/{r["id"]}">{e(r["report_date"])}, bản {r["revision"]}, {r["score"]}/30</a>' if r else e(none)
+            return f'<a href="report/{r["id"]}">{e(r["report_date"])}, bản {r["revision"]}, {r["score"]}/{r["max_score"]}</a>' if r else e(none)
 
+        free = self.cfg.mode == "free"
         if not self.cfg.spec_path.exists():
-            warn += '<section class="alert"><strong>Chưa có đặc tả handoff.md</strong><p>Chép tệp vào app_configs/&lt;tên app&gt;/strategic_briefing_v7/handoff.md trên Home Assistant.</p></section>'
-        if not self.cfg.api_key():
+            warn += '<section class="alert"><strong>Chưa có đặc tả handoff.md</strong><p>Bản Miễn phí vẫn chạy nhưng thiếu mục danh mục; bản Có phí không chạy được. Chép tệp vào app_configs/&lt;tên app&gt;/strategic_briefing_v7/handoff.md trên Home Assistant.</p></section>'
+        if free and not self.cfg.free_ai_entity:
+            warn += '<section class="alert"><strong>Chưa chọn AI miễn phí</strong><p>Bản tin vẫn có tin và số liệu, nhưng không có tóm tắt. Chọn ở trang Cấu hình.</p></section>'
+        if not free and not self.cfg.api_key():
             warn += f'<section class="alert"><strong>Chưa có API key cho {e(self.cfg.provider)}</strong><p>Nhập ở tab Cấu hình của add-on trong Home Assistant.</p></section>'
-        cost = "Không rõ giá model" if a["cost_usd"] is None else f"{a['cost_usd']:.2f} USD (ước tính)"
+        cost = "0 USD (chế độ Miễn phí)" if a["provider"] == "free" else "Không rõ giá model" if a["cost_usd"] is None else f"{a['cost_usd']:.2f} USD (ước tính)"
         facts = [
             ("Ngày báo cáo", e(a["report_date"] or "Chưa có")),
             ("Bắt đầu", e(a["started"] or "Chưa có")),
             ("Thời lượng", dur_text(a["duration_s"])),
-            ("Nhà cung cấp và model", e(f"{a['provider'] or self.cfg.provider} / {a['model'] or self.cfg.effective_model()}")),
-            ("Điểm chất lượng", f"{a['score']}/30" if a["score"] is not None else "Chưa có"),
+            ("Nhà cung cấp và model", e(f"{a['provider']} / {a['model']}" if a["provider"] else "Chưa có")),
+            ("Chế độ hiện tại", f'<a href="config">{LABELS[self.cfg.mode]}</a>'),
+            ("Điểm chất lượng", f"{a['score']}/{a['max_score']}" if a["score"] is not None else "Chưa có"),
             ("Số vòng sửa", str(a["rounds"] or 0)),
             ("Chi phí", cost if a["run_id"] else "Chưa có"),
             ("Token", f"{sum(v for k, v in a['usage'].items() if k.endswith('tokens')):,}".replace(",", ".")),
             ("handoff.md", f'{e(a["spec_version"] or "")} <code title="{e(a["spec_sha256"] or "")}">{e((a["spec_sha256"] or "chưa nạp")[:16])}</code>'),
         ]
+        if a["provider"] == "free":  # các mục chỉ có nghĩa với bản Có phí
+            facts = [f for f in facts if f[0] not in ("handoff.md", "Token", "Số vòng sửa")]
         body = (
             f'<section class="status" id="live" data-active="{int(active)}"><div class="row"><h1>Bản tin chiến lược</h1>'
             f"{badge(a['outcome'] if a['outcome'] and not active else a['status'])}</div>"
             f'<div class="bar"><progress id="bar" max="100" value="{a["progress"] or 0}"></progress><span id="pct">{a["progress"] or 0}%</span></div>'
             f'<p id="detail" class="muted">{e(a["detail"] or "")}</p>'
             f'<div class="actions"><button data-cmd="run"{" disabled" if active else ""}>Chạy ngay</button>'
-            f'<button class="ghost" data-cmd="retry" data-confirm="Chạy lại sẽ tạo bản sửa đổi mới và tốn thêm chi phí. Tiếp tục?"{" disabled" if active else ""}>Chạy lại</button>'
+            f'<button class="ghost" data-cmd="retry" data-confirm="Chạy lại sẽ tạo bản sửa đổi mới{"" if free else " và tốn thêm chi phí"}. Tiếp tục?"{" disabled" if active else ""}>Chạy lại</button>'
             f'<button class="ghost" data-cmd="cancel"{"" if active else " disabled"}>Dừng</button><a class="btn ghost" href="log">Xem log</a></div></section>{warn}'
             f'<section class="pair"><div><h2>Bản ĐẠT gần nhất</h2><p>{link(ok, "Chưa có bản nào đạt")}</p></div>'
             f"<div><h2>Bản phát hành gần nhất</h2><p>{link(last, 'Chưa có')} {badge(last['outcome']) if last else ''}</p></div></section>"
@@ -230,7 +251,7 @@ class Dashboard:
         here = f"report/{r['id']}"
         menu = toc_html(toc, here)
         bar = (
-            f'<div class="meta">{outcome_badge({**r, "report_id": r["id"], "status": ""})}<span>{e(r["report_date"])}, bản {r["revision"]}</span><span>{r["score"]}/30</span>'
+            f'<div class="meta">{outcome_badge({**r, "report_id": r["id"], "status": ""})}<span>{e(r["report_date"])}, bản {r["revision"]}</span><span>{"Miễn phí" if r["provider"] == "free" else "Có phí"}</span><span>{r["score"]}/{max_score(r)}</span>'
             f'<a href="evidence/{e(r["run_id"])}">Bằng chứng</a><a href="download/{r["id"]}">Tải Markdown</a></div>'
         )
         return self.page(
@@ -258,7 +279,7 @@ class Dashboard:
                     e(r["report_date"]),
                     outcome_badge(r),
                     str(r["revision"] or ""),
-                    f"{r['score']}/30" if r["score"] is not None else "",
+                    f"{r['score']}/{max_score(r)}" if r["score"] is not None else "",
                     str(r["rounds"]),
                     e(to_local(r["started_at"])),
                     dur_text(duration(r)),
@@ -288,6 +309,8 @@ class Dashboard:
         if not run:
             return self.page(req, "Bằng chứng", "<section><h1>Bằng chứng và HANDOFF</h1><p>Chưa có báo cáo nào để đối chiếu.</p></section>", "evidence")
         src, ev, va, ho = await asyncio.to_thread(lambda: [self.db.get_data(run_id, k, d) for k, d in (("sources", []), ("evidence", {}), ("validation", {}), ("handoff", {}))])
+        if va.get("mode") == "free":
+            return self.free_evidence(req, run, src, va)
         by = {s["id"]: s for s in src}
         types = {"official": "Chính thức", "primary": "Nguồn gốc", "secondary": "Thứ cấp"}
         sup = {"number_found": "Số có trên trang", "not_found": "CHƯA đối chiếu được số", "text": "Có nội dung trang", "url_only": "Chỉ có URL"}
@@ -448,6 +471,19 @@ class Dashboard:
         )
         return self.page(req, "Bằng chứng và HANDOFF", body, "evidence")
 
+    def free_evidence(self, req: web.Request, run: dict[str, Any], src: list[dict[str, Any]], va: dict[str, Any]) -> web.Response:
+        checks = [[e(c["name"]), "Có" if c["required"] else "", badge("passed" if c["ok"] else "not_passed"), e(c["detail"])] for c in va["checks"]]
+        link = lambda s: f'<a class="cite" data-source="{e(s["id"])}" href="{e(s["url"])}" target="_blank" rel="noopener noreferrer">{e(s["id"])}</a>'  # noqa: E731
+        rows = [[link(s), e(s["title"]), e(s["publisher"]), e(s["published_at"]), e(s["check"])] for s in src]
+        gaps = [*va["missing"], *va["limits"]]
+        body = (
+            f'<section data-run="{e(run["run_id"])}"><h1>Bằng chứng bản miễn phí</h1><p class="muted">Lần chạy {e(run["run_id"])}, ngày {e(run["report_date"])}, {va["score"]}/{va["max"]}</p>'
+            f"<details open><summary>Bộ tiêu chí miễn phí</summary>{tbl(['Tiêu chí', 'Bắt buộc', 'Kết quả', 'Chi tiết'], checks, '')}</details>"
+            f"<details open><summary>Dữ liệu còn thiếu</summary>{tbl(['Nội dung'], [[e(g)] for g in gaps], 'Không có.')}</details>"
+            f"<details open><summary>Nguồn ({len(src)})</summary>{tbl(['Mã', 'Tiêu đề', 'Nơi đăng', 'Công bố', 'Ghi chú'], rows, 'Trống.')}</details></section>"
+        )
+        return self.page(req, "Bằng chứng bản miễn phí", body, "evidence")
+
     async def config(self, req: web.Request) -> web.Response:
         c = self.cfg.public()
         labels = {
@@ -460,7 +496,14 @@ class Dashboard:
             "retention_days": "Giữ dữ liệu thô của lần chạy lỗi (ngày, 0 là mãi mãi)",
         }
         fields = []
+        ai = await self.ha.ai_entities() if self.ha else []
+        free_fields = []
         for k, rule in EDITABLE.items():
+            if k in AI_LABELS:
+                known = list(dict.fromkeys(["", *ai, c[k]]))
+                opts = "".join(f'<option value="{e(o)}"{" selected" if o == c[k] else ""}>{e(o) or "Không dùng"}</option>' for o in known)
+                free_fields.append(f'<label><span>{AI_LABELS[k]}</span><select name="{k}">{opts}</select></label>')
+                continue
             if k == "provider" and c[k] not in rule:
                 continue  # đang chạy mock: bấm Lưu không được âm thầm đổi nhà cung cấp
             if isinstance(rule, tuple) and isinstance(rule[0], str):
@@ -481,12 +524,22 @@ class Dashboard:
             )
         else:
             sched = '<p class="muted">Chưa đọc được các helper strategic_briefing_v7 trong Home Assistant. Kiểm tra package đã được nạp.</p>'
+        ready = self.modes.paid_provider()
+        radios = "".join(f'<option value="{m}"{" selected" if m == self.cfg.mode else ""}>{t}</option>' for m, t in LABELS.items())
+        mode_form = (
+            f'<form data-config="mode"><label><span>Chế độ bản tin</span><select name="mode">{radios}</select></label><button>Đổi chế độ</button></form>'
+            f'<p class="muted">Miễn phí: RSS, số liệu công khai, tiêu chí riêng thang 10. Có phí: nghiên cứu sâu theo handoff.md, thang 30, trần {self.cfg.max_cost_usd:g} USD mỗi lần chạy. '
+            f"{'Đã có API key trả phí.' if ready else 'Chưa có API key trả phí nên chưa bật được Có phí.'}</p>"
+        )
         yes = lambda b: "Đã đặt" if b else "Chưa đặt"  # noqa: E731
         return self.page(
             req,
             "Cấu hình",
             (
-                f'<section><h1>Cấu hình</h1><h2>Lịch và thông báo</h2>{sched}</section><section><h2>Mô hình và giới hạn</h2><form data-config="app">{"".join(fields)}<button>Lưu</button></form>'
+                f"<section><h1>Cấu hình</h1><h2>Chế độ</h2>{mode_form}</section>"
+                f'<section><h2>Bản Miễn phí</h2><form data-config="app">{"".join(free_fields)}<button>Lưu</button></form>'
+                '<p class="muted">Chỉ gửi tiêu đề, trích đoạn RSS và số liệu công khai cho AI, không gửi danh mục. Với Google AI: chỉ thật sự miễn phí khi key thuộc project chưa bật thanh toán.</p></section>'
+                f'<section><h2>Lịch và thông báo</h2>{sched}</section><section><h2>Bản Có phí: mô hình và giới hạn</h2><form data-config="app">{"".join(fields)}<button>Lưu</button></form>'
                 '<p class="muted">Áp dụng từ lần chạy kế tiếp.</p></section>'
                 f'<section><h2>Bí mật</h2><dl class="facts"><div><dt>Anthropic API key</dt><dd>{yes(c["anthropic_api_key"])}</dd></div><div><dt>OpenAI API key</dt><dd>{yes(c["openai_api_key"])}</dd></div></dl>'
                 '<p class="muted">Chỉ nhập ở tab Cấu hình của add-on. Trang này không bao giờ hiển thị giá trị.</p></section>'
@@ -506,7 +559,9 @@ class Dashboard:
         return web.json_response({"status": "ok", "version": __version__})
 
     async def ready(self, _: web.Request) -> web.Response:
-        checks = {"database": self.db.ping(), "spec": self.cfg.spec_path.exists(), "api_key": bool(self.cfg.api_key()), **self.ready_check()}
+        checks = {"database": self.db.ping(), **self.ready_check()}
+        if self.cfg.mode == "paid":
+            checks |= {"spec": self.cfg.spec_path.exists(), "api_key": bool(self.cfg.api_key())}
         return web.json_response({"ready": all(checks.values()), "checks": checks}, status=200 if all(checks.values()) else 503)
 
     async def api_status(self, _: web.Request) -> web.Response:
@@ -542,6 +597,10 @@ class Dashboard:
     async def api_config(self, req: web.Request) -> web.Response:
         d = await req.json()
         try:
+            if d.get("scope") == "mode":
+                mode = await asyncio.to_thread(self.modes.set, d["values"]["mode"])
+                self.on_config()
+                return web.json_response({"message": f"Đã chuyển sang {LABELS[mode]}"}, dumps=dumps)
             if d.get("scope") == "ha":
                 if not self.ha:
                     raise ValueError("Không nối được Home Assistant")

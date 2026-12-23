@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
 from .util import REDACTOR
 
+MODES = ("free", "paid")
 PROVIDERS = ("anthropic", "openai", "mock")
 EFFORTS = ("low", "medium", "high")
 DEFAULT_MODELS = {"anthropic": "claude-sonnet-5-6", "openai": "gpt-6.3-astra", "mock": "mock-1"}
 SECRET_FIELDS = ("anthropic_api_key", "openai_api_key", "mqtt_password")
 
+AI_ENTITY = re.compile(r"(ai_task\.\w{1,100})?")
+
 # Khóa được chỉnh trên dashboard: (kiểu, nhỏ nhất, lớn nhất) hoặc danh sách lựa chọn.
 EDITABLE: dict[str, Any] = {
+    "free_ai_entity": AI_ENTITY,
+    "free_ai_fallback": AI_ENTITY,
     "provider": ("anthropic", "openai"),
     "model": str,
     "effort": EFFORTS,
@@ -29,6 +35,9 @@ EDITABLE: dict[str, Any] = {
 
 @dataclass
 class Config:
+    mode: str = "free"
+    free_ai_entity: str = ""  # thực thể ai_task của Home Assistant, để trống là không dùng AI
+    free_ai_fallback: str = ""
     provider: str = "anthropic"
     model: str = ""
     effort: str = "medium"
@@ -66,8 +75,8 @@ class Config:
     def effective_model(self) -> str:
         return self.model.strip() or DEFAULT_MODELS[self.provider]
 
-    def api_key(self) -> str:
-        return {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key, "mock": "mock"}[self.provider]
+    def api_key(self, provider: str = "") -> str:
+        return {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key, "mock": "mock"}[provider or self.provider]
 
     def public(self) -> dict[str, Any]:
         """Bản an toàn để hiển thị: bí mật chỉ còn trạng thái đã đặt hay chưa."""
@@ -91,6 +100,8 @@ def load(options_path: Path | None = None, **overrides: Any) -> Config:
     cfg = Config(**values)
     if cfg.provider not in PROVIDERS:
         raise ValueError(f"provider không hợp lệ: {cfg.provider}")
+    if cfg.mode not in MODES:
+        raise ValueError(f"mode không hợp lệ: {cfg.mode}")
     cfg.max_repair_rounds = max(0, min(3, int(cfg.max_repair_rounds)))
     REDACTOR.add(*(getattr(cfg, k) for k in SECRET_FIELDS))
     return cfg
@@ -101,6 +112,11 @@ def validate_edit(key: str, value: Any) -> Any:
     rule = EDITABLE.get(key)
     if rule is None:
         raise ValueError(f"không được chỉnh khóa này: {key}")
+    if isinstance(rule, re.Pattern):
+        value = str(value).strip()
+        if not rule.fullmatch(value):
+            raise ValueError("chỉ nhận thực thể ai_task của Home Assistant")
+        return value
     if rule is str:
         value = str(value).strip()
         if len(value) > 80 or any(c.isspace() for c in value):
@@ -118,6 +134,8 @@ def validate_edit(key: str, value: Any) -> Any:
 
 
 def apply_edits(cfg: Config, edits: dict[str, Any]) -> None:
+    if edits.get("mode") in MODES:
+        cfg.mode = edits["mode"]
     for k, v in edits.items():
         if k in EDITABLE:
             setattr(cfg, k, validate_edit(k, v))

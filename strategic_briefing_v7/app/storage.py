@@ -52,6 +52,13 @@ MIGRATIONS: list[str] = [
     "CREATE INDEX idx_runs_queue ON runs(status, queued_at);",
 ]
 
+REPORT = "SELECT p.*, r.provider FROM reports p JOIN runs r ON r.run_id=p.run_id "
+
+
+def max_score(row: dict[str, Any]) -> int:
+    """Bản miễn phí chấm thang 10 theo bộ tiêu chí riêng, bản có phí chấm thang 30."""
+    return 10 if row.get("provider") == "free" else 30
+
 
 class Storage:
     def __init__(self, data_dir: Path) -> None:
@@ -171,19 +178,24 @@ class Storage:
                 "INSERT INTO reports(report_date,revision,run_id,outcome,score,created_at,dir,markdown,search_text,is_test) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (report_date, rev, run_id, outcome, score, iso(), rel, md, md.casefold(), int(is_test)),
             )
-        return self._one("SELECT * FROM reports WHERE run_id=?", run_id) or {}
+        return self._one(REPORT + "WHERE p.run_id=?", run_id) or {}
 
     def report(self, report_id: int) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM reports WHERE id=?", report_id)
+        return self._one(REPORT + "WHERE p.id=?", report_id)
 
     def report_for_run(self, run_id: str) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM reports WHERE run_id=?", run_id)
+        return self._one(REPORT + "WHERE p.run_id=?", run_id)
 
     def latest_success(self) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM reports WHERE outcome='passed' AND is_test=0 ORDER BY id DESC LIMIT 1")
+        return self._one(REPORT + "WHERE p.outcome='passed' AND p.is_test=0 ORDER BY p.id DESC LIMIT 1")
 
     def latest_report(self) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM reports WHERE is_test=0 ORDER BY id DESC LIMIT 1")
+        return self._one(REPORT + "WHERE p.is_test=0 ORDER BY p.id DESC LIMIT 1")
+
+    def previous_paid(self) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """(bản ĐẠT, bản phát hành) gần nhất của chế độ Có phí: bản miễn phí không có sổ HANDOFF để nối tiếp."""
+        sql = REPORT + "WHERE p.is_test=0 AND r.provider<>'free'%s ORDER BY p.id DESC LIMIT 1"
+        return self._one(sql % " AND p.outcome='passed'"), self._one(sql % "")
 
     def history(self, query: str = "", status: str = "", limit: int = 200) -> list[dict[str, Any]]:
         """Gồm cả lần chạy thất bại không có báo cáo."""
@@ -199,7 +211,7 @@ class Storage:
             args.append(f"%{esc}%")
         return self._all(
             "SELECT r.run_id,r.report_date,r.status,r.reason,r.started_at,r.finished_at,r.rounds,r.error,r.cost_usd,"  # noqa: S608
-            "p.id AS report_id,p.revision,p.outcome,p.score,p.is_test FROM runs r LEFT JOIN reports p ON p.run_id=r.run_id"
+            "r.provider,p.id AS report_id,p.revision,p.outcome,p.score,p.is_test FROM runs r LEFT JOIN reports p ON p.run_id=r.run_id"
             f" WHERE {' AND '.join(where)} ORDER BY r.queued_at DESC LIMIT ?",
             *args,
             limit,

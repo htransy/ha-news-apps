@@ -15,7 +15,8 @@ from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
 
 from . import __version__
-from .storage import Storage
+from .modes import LABELS, ModeSwitch
+from .storage import Storage, max_score
 from .util import dumps, to_local
 from .web.server import duration
 
@@ -56,13 +57,14 @@ def discovery() -> dict[str, Any]:
             "last_error": ent(s, "last_error", "Lỗi gần nhất", "error", "{{ value_json.error }}", icon="mdi:alert-circle-outline"),
             "passed": ent(b, "passed", "Lần chạy gần nhất ĐẠT", "status", "{{ 'ON' if value_json.passed else 'OFF' }}", icon="mdi:check-decagram"),
             "running": ent(b, "running", "Đang chạy", "status", "{{ 'ON' if value_json.running else 'OFF' }}", device_class="running"),
+            "mode": ent("select", "mode", "Chế độ", "mode", "{{ value }}", command_topic=f"{ROOT}/mode/set", options=list(LABELS.values()), icon="mdi:cash-sync"),
         },
     }
 
 
 class MqttBridge:
-    def __init__(self, storage: Storage, submit: Callable[[dict[str, Any]], dict[str, Any]], client: Any = None) -> None:
-        self.db, self.submit = storage, submit
+    def __init__(self, storage: Storage, submit: Callable[[dict[str, Any]], dict[str, Any]], client: Any = None, modes: ModeSwitch | None = None) -> None:
+        self.db, self.submit, self.modes = storage, submit, modes
         self.connected = threading.Event()
         # Phiên bền: lệnh QoS 1 gửi lúc add-on tắt ngắn sẽ được broker giữ; lệnh quá cũ bị job_manager từ chối theo ts.
         self.client = client or mqtt.Client(CallbackAPIVersion.VERSION2, client_id=UID, protocol=mqtt.MQTTv5)
@@ -92,6 +94,7 @@ class MqttBridge:
             log.error("MQTT từ chối kết nối: %s", reason)
             return
         client.subscribe(f"{ROOT}/command", qos=1)
+        client.subscribe(f"{ROOT}/mode/set", qos=1)
         client.publish(DISCOVERY, dumps(discovery()), qos=1, retain=True)
         self._pub("availability", "online")
         self.connected.set()
@@ -100,6 +103,9 @@ class MqttBridge:
     def _on_message(self, client: Any, userdata: Any, msg: Any) -> None:
         if msg.retain:
             log.warning("Bỏ qua lệnh retained để tránh chạy lại ngoài ý muốn")
+            return
+        if msg.topic == f"{ROOT}/mode/set":
+            self._set_mode(msg.payload)
             return
         try:
             if len(msg.payload) > 4096:
@@ -114,9 +120,21 @@ class MqttBridge:
         if not res["accepted"]:
             self._pub("event", {"type": "rejected", "code": res["code"], "message": res["message"], "reason": str(cmd.get("reason", ""))[:40]}, retain=False)
 
+    def _set_mode(self, payload: bytes) -> None:
+        try:
+            if not self.modes:
+                raise ValueError("Không đổi được chế độ")
+            self.modes.set({v: k for k, v in LABELS.items()}.get(payload.decode("utf-8", "replace"), ""))
+        except ValueError as e:
+            log.warning("Từ chối đổi chế độ: %s", e)
+            self._pub("event", {"type": "rejected", "code": "mode", "message": str(e), "reason": "mode"}, retain=False)
+        self.publish_state()  # bị từ chối thì nút trên Home Assistant quay về giá trị thật
+
     def publish_state(self) -> None:
         if not self.connected.is_set():
             return
+        if self.modes:
+            self._pub("mode", LABELS[self.modes.cfg.mode])
         run = self.db.latest_attempt() or {}
         rep, ok = self.db.latest_report(), self.db.latest_success()
         status = run.get("status", "idle")
@@ -129,6 +147,8 @@ class MqttBridge:
                 "report_date": run.get("report_date"),
                 "reason": run.get("reason"),
                 "provider": run.get("provider"),
+                "score": run.get("score"),
+                "max_score": max_score(run),
                 "model": run.get("model"),
                 "rounds": run.get("rounds", 0),
                 "started_at": to_local(run.get("started_at")),
@@ -146,6 +166,7 @@ class MqttBridge:
                 "report_date": rep["report_date"] if rep else None,
                 "outcome": rep["outcome"] if rep else None,
                 "score": rep["score"] if rep else None,
+                "max_score": max_score(rep) if rep else None,
                 "revision": rep["revision"] if rep else None,
                 "success_date": ok["report_date"] if ok else None,
             },
@@ -161,6 +182,7 @@ class MqttBridge:
                 "status": run.get("status"),
                 "outcome": run.get("outcome"),
                 "score": run.get("score"),
+                "max_score": max_score(run),
                 "report_date": run.get("report_date"),
                 "error": (run.get("error") or "")[:500],
             },

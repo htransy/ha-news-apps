@@ -29,11 +29,12 @@ document.querySelectorAll("[data-cmd]").forEach(b => b.addEventListener("click",
   b.disabled = true;
   if (await post("api/command", {action: b.dataset.cmd})) setTimeout(() => location.reload(), 900); else b.disabled = false;
 }));
-document.querySelectorAll("form[data-config]").forEach(f => f.addEventListener("submit", ev => {
+document.querySelectorAll("form[data-config]").forEach(f => f.addEventListener("submit", async ev => {
   ev.preventDefault();
   const values = {};
   for (const i of f.elements) if (i.name) values[i.name] = i.type === "checkbox" ? i.checked : i.value;
-  post("api/config", {scope: f.dataset.config, values});
+  if (values.mode === "paid" && !confirm("Chế độ Có phí gọi API tính tiền ở mỗi lần chạy, kể cả lần chạy theo lịch. Chuyển sang Có phí?")) return;
+  if (await post("api/config", {scope: f.dataset.config, values}) && values.mode) setTimeout(() => location.reload(), 900);
 }));
 
 const live = $("#live");

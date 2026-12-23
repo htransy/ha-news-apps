@@ -1,8 +1,8 @@
 name: "Bản tin chiến lược V7"
-version: "7.1.0"
+version: "7.2.0"
 slug: "strategic_briefing_v7"
 url: https://github.com/htransy/ha-news-apps
-description: "Nghiên cứu web, kiểm định và xuất bản Bản tin chiến lược hằng ngày theo handoff.md V7.0"
+description: "Bản tin kinh tế hằng ngày: chế độ Miễn phí từ RSS và số liệu công khai, hoặc Có phí theo handoff.md V7.0"
 arch:
   - amd64
 startup: application
@@ -25,6 +25,9 @@ watchdog: "http://[HOST]:[PORT:8099]/health"
 backup_exclude:
   - "logs/*"
 options:
+  mode: free
+  free_ai_entity: ""
+  free_ai_fallback: ""
   provider: anthropic
   model: ""
   effort: medium
@@ -52,6 +55,9 @@ options:
   market_holidays: []
   log_level: INFO
 schema:
+  mode: list(free|paid)
+  free_ai_entity: match(^(ai_task\.\w+)?$)
+  free_ai_fallback: match(^(ai_task\.\w+)?$)
   provider: list(anthropic|openai|mock)
   model: str
   effort: list(low|medium|high)
