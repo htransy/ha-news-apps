@@ -1,5 +1,11 @@
 # Báo cáo kiểm thử
 
+## Bản 1.1.2, ngày 23/12/2026
+
+235 kiểm thử đạt: đơn vị 172, tích hợp 60 (free 35), đầu cuối 3. ruff và bandit không báo lỗi.
+
+Lỗi được sửa: trên Home Assistant thật, bản 1.1.1 gặp AI treo không trả lời quá 4 phút và bỏ qua lượt đó mà không gọi lại. Hai kiểm thử mới dựng lại lỗi này. Chưa kiểm trên máy thật.
+
 ## Bản 1.1.1, ngày 23/12/2026
 
 233 kiểm thử đạt: đơn vị 172, tích hợp 58 (free 33), đầu cuối 3. ruff và bandit không báo lỗi.

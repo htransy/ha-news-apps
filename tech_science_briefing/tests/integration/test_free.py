@@ -5,10 +5,12 @@ import json
 from datetime import timedelta
 
 import pytest
+from aiohttp import web
 from app.controller import RunRejected
 from app.free import notes
 from app.free.report import CRITERIA
-from app.free.session import RETRY_WAITS, FreeSession
+from app.free.session import OVERLOADED, RETRY_WAITS, FreeSession
+from app.providers import ha_ai
 from app.providers.base import ProviderError
 from app.providers.factory import build_providers
 from app.providers.mock import MockFreeAI
@@ -141,22 +143,23 @@ def test_backup_ai_takes_over(tmp_path, pauses):
     assert pauses == []  # có AI dự phòng thì không phải chờ
 
 
-def test_overloaded_ai_is_asked_again(tmp_path, pauses):
-    """Lỗi từng gặp trên máy thật: AI trả 503 đúng lượt cuối, bản tin mất phần Điểm chính."""
+@pytest.mark.parametrize("code", ["HA_HTTP_500", "HA_UNREACHABLE"])
+def test_overloaded_ai_is_asked_again(tmp_path, pauses, code):
+    """Lỗi từng gặp trên máy thật: AI trả 503 hoặc treo không trả lời, bản tin mất một phần."""
     ai = MockFreeAI()
     broken = []
 
     def error(ent, n):
         if '"diem_chinh"' in ai.prompts[-1][2] and len(broken) < 2:
             broken.append(n)
-            return ProviderError("HA_HTTP_500")
+            return ProviderError(code)
         return None
     ai.error = error
     ctl, _ = free(tmp_path, ai)
     ctl.set_ai(["ai_task.gia_lap"])
     r = run(ctl)
     assert (r["score_total"], pauses) == (10, list(RETRY_WAITS[:2]))
-    assert "HA_HTTP_500" not in report_md(ctl, r["id"])  # đã khắc phục nên không báo là hạn chế
+    assert code not in report_md(ctl, r["id"])  # đã khắc phục nên không báo là hạn chế
 
 
 @pytest.mark.parametrize(("code", "waits", "calls"), [
@@ -312,7 +315,6 @@ def test_criteria_are_ten_with_four_required():
 
 def test_ha_ai_client():
     """Gọi đúng địa chỉ, đúng khóa Supervisor, đọc đúng chỗ, không lộ khóa khi lỗi."""
-    from aiohttp import web
     from app.providers.ha_ai import HomeAssistantAI
     seen = []
 
@@ -343,3 +345,23 @@ def test_ha_ai_client():
         await runner.cleanup()
     asyncio.run(go())
     assert seen[0] == ("Bearer bi-mat", True, {"task_name": "t", "entity_id": "ai_task.x", "instructions": "nội dung"})
+
+
+def test_hanging_ai_is_cut_off(monkeypatch):
+    monkeypatch.setattr(ha_ai, "ASK_SECONDS", 0.3)
+
+    async def go():
+        async def hang(request):
+            await asyncio.sleep(2)
+        app = web.Application()
+        app.add_routes([web.post("/services/ai_task/generate_data", hang)])
+        runner = web.AppRunner(app, shutdown_timeout=0.1)
+        await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        try:
+            with pytest.raises(ProviderError) as e:
+                await ha_ai.HomeAssistantAI("x", f"http://127.0.0.1:{runner.addresses[0][1]}").ask("ai_task.x", "t", "n")
+            assert e.value.code in OVERLOADED
+        finally:
+            await runner.cleanup()
+    asyncio.run(go())
