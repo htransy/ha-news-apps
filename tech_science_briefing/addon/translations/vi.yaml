@@ -1,0 +1,24 @@
+configuration:
+  search_provider: {name: Dịch vụ tìm kiếm, description: "none: chỉ dùng RSS và API khoa học miễn phí. brave hoặc tavily: cần khóa API riêng."}
+  search_api_key: {name: Khóa dịch vụ tìm kiếm}
+  search_fallback_provider: {name: Dịch vụ tìm kiếm dự phòng}
+  search_fallback_api_key: {name: Khóa tìm kiếm dự phòng}
+  llm_provider: {name: Nhà cung cấp mô hình AI, description: Chỉ cần cho chế độ Có phí. Chế độ Miễn phí không dùng khóa nào ở đây.}
+  llm_api_key: {name: Khóa mô hình AI}
+  llm_model: {name: Tên mô hình AI, description: "Nhập đúng tên mô hình theo tài liệu của nhà cung cấp."}
+  critic_provider: {name: Mô hình phản biện, description: "same: dùng cùng nhà cung cấp trong một lượt gọi riêng. none: báo cáo không thể đạt nghiệm thu."}
+  critic_api_key: {name: Khóa mô hình phản biện}
+  critic_model: {name: Tên mô hình phản biện}
+  max_runtime_minutes: {name: Thời gian chạy tối đa (phút)}
+  max_search_queries: {name: Số truy vấn tối đa mỗi lần chạy}
+  max_source_fetches: {name: Số lượt tải nguồn tối đa}
+  max_llm_calls: {name: Số lượt gọi AI tối đa, description: Giới hạn chi phí mỗi lần chạy.}
+  max_remediation_rounds: {name: Số vòng khắc phục, description: Quy trình V3.0 cố định 2 vòng.}
+  max_concurrent_fetches: {name: Số nguồn tải cùng lúc}
+  source_fetch_timeout_seconds: {name: Thời gian chờ mỗi nguồn (giây)}
+  provider_retry_count: {name: Số lần thử lại}
+  active_context_days: {name: Số ngày so trùng tin}
+  max_runs_per_day: {name: Số lần chạy thật tối đa mỗi ngày}
+  source_cache_days: {name: Số ngày giữ văn bản nguồn tạm}
+  dry_run: {name: Chạy thử với dữ liệu giả lập, description: "Bật: không gọi mạng, chỉ để kiểm tra app. Tắt để có tin thật."}
+  log_level: {name: Mức nhật ký}

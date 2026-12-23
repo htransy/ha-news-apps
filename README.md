@@ -5,10 +5,11 @@ Kho app (add-on) Home Assistant tạo bản tin tự động, có nguồn cho t�
 | App | Mô tả |
 |---|---|
 | [Bản tin chiến lược V7](strategic_briefing_v7) | Kinh tế, chính sách, thị trường Việt Nam và quốc tế, hằng ngày |
+| [Tech Science Briefing](tech_science_briefing) | Công nghệ và khoa học, hằng ngày; có [hướng dẫn cài riêng](tech_science_briefing/docs/INSTALL_HOME_ASSISTANT_OS_VI.md) |
 
 Trạng thái: thử nghiệm. Chưa kiểm chứng chất lượng với mô hình thật; xem [TEST_PLAN.md](TEST_PLAN.md). Bản tin không phải lời khuyên đầu tư.
 
-## Cài
+## Cài Bản tin chiến lược V7
 1. Settings > Apps > App store > menu ba chấm > Repositories, thêm `https://github.com/htransy/ha-news-apps`.
 2. Cài app, bật "Show in sidebar". Cần Mosquitto broker.
 3. Chép [package YAML](home-assistant/packages/strategic_briefing_v7.yaml) vào `/config/packages/`, kiểm tra cấu hình, nạp lại helper và automation.

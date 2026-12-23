@@ -1,0 +1,146 @@
+# Dashboard Bản tin KHCN. Chỉ dùng thẻ có sẵn của Home Assistant, không cần HACS.
+# Cách thêm: docs/INSTALL_HOME_ASSISTANT_OS_VI.md, bước 5.
+title: Bản tin Công nghệ và Khoa học
+views:
+  - title: Bản tin KHCN
+    path: tech-science
+    icon: mdi:newspaper-variant-outline
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Trạng thái
+            icon: mdi:progress-check
+          - type: tile
+            entity: select.tech_science_briefing_mode
+            name: Chế độ bản tin
+            color: green
+            features:
+              - type: select-options
+            grid_options: {columns: 12}
+          - type: tile
+            entity: sensor.tech_science_briefing_status
+            name: Trạng thái
+            grid_options: {columns: 6}
+          - type: tile
+            entity: binary_sensor.tech_science_briefing_approved
+            name: Đạt chuẩn
+            grid_options: {columns: 6}
+          - type: tile
+            entity: sensor.tech_science_briefing_last_score
+            name: Điểm gần nhất
+            grid_options: {columns: 6}
+          - type: tile
+            entity: sensor.tech_science_briefing_coverage
+            name: Độ bao phủ
+            grid_options: {columns: 6}
+          - type: markdown
+            content: |-
+              {% set s = 'sensor.tech_science_briefing_status' %}
+              {% if state_attr(s, 'dry_run') %}**CHẠY THỬ: dữ liệu giả lập, không phải tin thật.**
+
+              {% endif %}
+              ## [Mở trình đọc bản tin]({{ state_attr(s, 'panel') or '/app/local_tech_science_briefing' }})
+
+              Báo cáo ngày {{ states('sensor.tech_science_briefing_report_date') }}, {{ 'bản Miễn phí' if state_attr(s, 'run_mode') == 'free' else 'bản Có phí' }}
+          - type: button
+            entity: button.tech_science_briefing_run_now
+            name: Chạy ngay
+            icon: mdi:play
+            show_state: false
+            tap_action: {action: toggle}
+            grid_options: {columns: 4, rows: 2}
+          - type: button
+            entity: button.tech_science_briefing_retry
+            name: Chạy lại
+            icon: mdi:replay
+            show_state: false
+            tap_action: {action: toggle}
+            grid_options: {columns: 4, rows: 2}
+          - type: button
+            entity: button.tech_science_briefing_cancel
+            name: Hủy an toàn
+            icon: mdi:stop-circle-outline
+            show_state: false
+            tap_action:
+              action: toggle
+              confirmation:
+                text: Dừng lần chạy hiện tại ở điểm an toàn kế tiếp?
+            grid_options: {columns: 4, rows: 2}
+          - type: entities
+            title: Lịch chạy
+            entities:
+              - entity: input_boolean.tech_science_briefing_enabled
+                name: Chạy theo lịch
+              - entity: input_datetime.tech_science_briefing_time
+                name: Giờ chạy
+              - entity: sensor.tech_science_briefing_next_run
+                name: Lần chạy tiếp theo
+              - entity: sensor.tech_science_briefing_last_run
+                name: Lần chạy gần nhất
+              - entity: input_text.tech_science_briefing_notify_action
+                name: Dịch vụ thông báo thêm
+      - type: grid
+        cards:
+          - type: heading
+            heading: Độ bao phủ 8 nhóm
+            icon: mdi:chart-donut
+          - type: markdown
+            content: |-
+              {% set c = 'sensor.tech_science_briefing_coverage' %}
+              {% set ten = {'R01': 'AI và lập trình', 'R02': 'Bán dẫn, điện thoại, máy tính', 'R03': 'Robot', 'R04': 'Nhà thông minh và camera giám sát', 'R05': 'Thiết bị đeo, kính, camera sáng tạo', 'R06': 'Xe điện, pin, vật liệu, năng lượng', 'R07': 'Y học, sinh học, công nghệ sinh học', 'R08': 'Vật lý, lượng tử, toán học, không gian'} %}
+              | Nhóm | Lĩnh vực | Kết quả |
+              |:--|:--|--:|
+              {%- for k, v in ten.items() %}
+              | {{ k }} | {{ v }} | {{ state_attr(c, k) or 'Chưa có' }} |
+              {%- endfor %}
+          - type: heading
+            heading: Tiêu chí của lần chạy gần nhất
+            icon: mdi:counter
+          - type: markdown
+            content: |-
+              {% set s = 'sensor.tech_science_briefing_status' %}
+              {% set tc = state_attr(s, 'checks') or [] %}
+              {% if tc %}
+              | Tiêu chí | Kết quả | Chi tiết |
+              |:--|:--|:--|
+              {%- for r in tc %}
+              | {{ r[0] }} | {{ 'Đạt' if r[2] else 'Chưa đạt' }} | {{ r[1] }} |
+              {%- endfor %}
+              {% else %}
+              Chưa có kết quả chấm.
+              {% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lỗi và cảnh báo
+            icon: mdi:alert-circle-outline
+          - type: markdown
+            content: |-
+              {{ states('sensor.tech_science_briefing_last_error') }}
+
+              Giai đoạn: {{ states('sensor.tech_science_briefing_phase') }}
+          - type: heading
+            heading: 7 lần chạy gần nhất
+            icon: mdi:history
+          - type: markdown
+            content: |-
+              {% set h = state_attr('sensor.tech_science_briefing_last_run', 'history') or [] %}
+              {% set ten = {'approved': 'Đạt', 'limited': 'Chưa đạt', 'failed': 'Thất bại', 'cancelled': 'Đã hủy'} %}
+              {% if h %}
+              | Ngày | Kết quả | Điểm | Loại |
+              |:--|:--|--:|:--|
+              {%- for r in h %}
+              | {{ r.date }} | {{ ten.get(r.status, r.status) }} | {{ '' if r.score is none else (r.score | round(1)) ~ '/' ~ (r.max or 50) }} | {{ 'Chạy thử' if r.dry_run else ('Miễn phí' if r.mode == 'free' else 'Có phí') }} |
+              {%- endfor %}
+              {% else %}
+              Chưa có lần chạy nào.
+              {% endif %}
+          - type: history-graph
+            title: Điểm 30 ngày (Miễn phí thang 10, Có phí thang 50)
+            hours_to_show: 720
+            entities:
+              - entity: sensor.tech_science_briefing_last_score
+                name: Điểm

@@ -1,0 +1,7 @@
+-r ../addon/requirements.txt
+amqtt==0.12.2
+bandit==1.9.4
+jinja2
+pytest==9.2.0
+PyYAML==6.0.5
+ruff==0.17.8

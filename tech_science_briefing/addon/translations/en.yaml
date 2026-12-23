@@ -1,0 +1,24 @@
+configuration:
+  search_provider: {name: "Search provider", description: "none uses free RSS and science APIs only. brave or tavily need an API key."}
+  search_api_key: {name: "Search API key"}
+  search_fallback_provider: {name: "Fallback search provider"}
+  search_fallback_api_key: {name: "Fallback search API key"}
+  llm_provider: {name: "AI model provider", description: "Only needed in Paid mode. Free mode uses no key from this page."}
+  llm_api_key: {name: "AI model API key"}
+  llm_model: {name: "AI model name", description: "Exact model name from the provider's documentation."}
+  critic_provider: {name: "Critic model provider", description: "same uses a separate call to the same provider. none means a report can never be approved."}
+  critic_api_key: {name: "Critic API key"}
+  critic_model: {name: "Critic model name"}
+  max_runtime_minutes: {name: "Maximum run time (minutes)"}
+  max_search_queries: {name: "Maximum queries per run"}
+  max_source_fetches: {name: "Maximum source fetches"}
+  max_llm_calls: {name: "Maximum AI calls per run", description: "Caps the cost of one run."}
+  max_remediation_rounds: {name: "Remediation rounds", description: "Fixed at 2 by process V3.0."}
+  max_concurrent_fetches: {name: "Concurrent fetches"}
+  source_fetch_timeout_seconds: {name: "Source timeout (seconds)"}
+  provider_retry_count: {name: "Retries"}
+  active_context_days: {name: "Duplicate check window (days)"}
+  max_runs_per_day: {name: "Maximum real runs per day"}
+  source_cache_days: {name: "Source text cache (days)"}
+  dry_run: {name: "Dry run with sample data", description: "No network calls, for testing only. Turn off to get real news."}
+  log_level: {name: "Log level"}

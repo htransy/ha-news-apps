@@ -1,0 +1,11 @@
+dist/
+MANIFEST.json
+SHA256SUMS.txt
+!docs/HANDOFF_IMPLEMENTATION_DELTA.md
+__pycache__/
+*.pyc
+.ruff_cache/
+.pytest_cache/
+*.sqlite*
+options.json
+.env

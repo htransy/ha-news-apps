@@ -1,0 +1,74 @@
+# Khai báo app (add-on) cho Home Assistant Supervisor.
+# Mỗi lần nâng cấp: tăng "version" ở đây và SOFTWARE_VERSION trong app/version.py.
+name: Tech Science Briefing
+version: "1.1.0"
+slug: tech_science_briefing
+description: Bản tin Công nghệ và Khoa học buổi sáng, có kiểm chứng nguồn và cổng nghiệm thu bằng mã
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: true
+stage: experimental
+homeassistant: "2026.4.0"
+
+# Trình đọc chỉ mở qua Ingress, không mở cổng ra mạng.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:newspaper-variant-outline
+panel_title: Bản tin KHCN
+
+# Chỉ dùng để đọc danh sách AI Task và gọi ai_task.generate_data ở chế độ Miễn phí.
+homeassistant_api: true
+
+services:
+  - mqtt:want
+
+# Dừng app trong lúc sao lưu để CSDL luôn nhất quán; lần chạy dở sẽ tự tiếp tục.
+backup: cold
+backup_exclude:
+  - "**/cache/*"
+
+options:
+  search_provider: none
+  search_fallback_provider: none
+  llm_provider: none
+  critic_provider: same
+  max_runtime_minutes: 60
+  max_search_queries: 48
+  max_source_fetches: 120
+  max_llm_calls: 30
+  max_remediation_rounds: 2
+  max_concurrent_fetches: 6
+  source_fetch_timeout_seconds: 30
+  provider_retry_count: 3
+  active_context_days: 15
+  max_runs_per_day: 3
+  source_cache_days: 3
+  dry_run: false
+  log_level: info
+schema:
+  search_provider: list(none|brave|tavily)
+  search_api_key: password?
+  search_fallback_provider: list(none|brave|tavily)
+  search_fallback_api_key: password?
+  llm_provider: list(none|anthropic|openai|gemini)
+  llm_api_key: password?
+  llm_model: str?
+  critic_provider: list(same|none|anthropic|openai|gemini)
+  critic_api_key: password?
+  critic_model: str?
+  max_runtime_minutes: int(10,180)
+  max_search_queries: int(10,200)
+  max_source_fetches: int(20,400)
+  max_llm_calls: int(12,120)
+  max_remediation_rounds: int(2,2)
+  max_concurrent_fetches: int(1,12)
+  source_fetch_timeout_seconds: int(5,120)
+  provider_retry_count: int(0,5)
+  active_context_days: int(1,60)
+  max_runs_per_day: int(1,10)
+  source_cache_days: int(1,14)
+  dry_run: bool
+  log_level: list(debug|info|warning|error)
