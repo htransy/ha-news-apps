@@ -6,6 +6,7 @@ tiếp được sau khi app khởi động lại.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -32,6 +33,8 @@ if TYPE_CHECKING:
 LOG = logging.getLogger(__name__)
 PER_SECTION, PER_PUBLISHER = 3, 2
 BATCH = 15  # số tin mỗi lượt AI: đủ ít lượt mà câu trả lời không bị cắt
+RETRY_WAITS = (20, 60, 120)  # giây chờ trước mỗi lần gọi lại khi AI quá tải
+OVERLOADED = ("HA_HTTP_500", "HA_HTTP_502", "HA_HTTP_503", "HA_HTTP_504")
 P = Phase
 
 
@@ -147,6 +150,11 @@ class FreeSession:
         return out
 
     # -- AI miễn phí ---------------------------------------------------------------------
+    async def _pause(self, seconds: int) -> None:
+        for _ in range(seconds):  # từng giây một để nút Hủy vẫn có tác dụng ngay
+            self.check()
+            await asyncio.sleep(1)
+
     async def _draft(self) -> None:
         items = self.items()
         dropped: Counter[str] = Counter()
@@ -157,26 +165,42 @@ class FreeSession:
         def drop(why: str) -> None:
             dropped[why] += 1
 
+        patient = True  # chỉ kiên nhẫn chờ một lần mỗi bản tin, để AI hết lượt không kéo dài cả buổi
+
         async def ask(task: str, prompt: str) -> dict[str, Any]:
-            for ent in self.entities:
-                if failed[ent] >= 2:
-                    continue
-                self.check()
-                try:
-                    self.budget.take(LLM)
-                    assert self.ai is not None
-                    data = ai_notes.parse(await self.ai.ask(ent, task, prompt))
-                except BudgetExceeded:
+            nonlocal patient
+            errors: dict[str, str] = {}  # lỗi gần nhất của từng AI trong lượt này
+            answer: dict[str, Any] = {}
+            for wait in (0, *(RETRY_WAITS if patient else ())):
+                if wait:
+                    LOG.warning("AI quá tải khi %s, thử lại sau %d giây", task.lower(), wait)
+                    await self._pause(wait)
+                for ent in self.entities:
+                    if failed[ent] >= 2 or errors.get(ent, OVERLOADED[0]) not in OVERLOADED:
+                        continue
+                    self.check()
+                    try:
+                        self.budget.take(LLM)
+                        assert self.ai is not None
+                        answer = ai_notes.parse(await self.ai.ask(ent, task, prompt))
+                    except BudgetExceeded:
+                        break
+                    except ProviderError as err:  # AI hết lượt không được làm mất bản tin
+                        errors[ent] = err.code
+                        self.db.audit(self.rid, P.FREE_DRAFT, "LLM_ERROR", err.code, entity=ent, step=task)
+                        continue
+                    errors.pop(ent, None)
+                    if ent not in used:
+                        used.append(ent)
                     break
-                except ProviderError as err:  # AI hết lượt không được làm mất bản tin
-                    failed[ent] += 1
-                    self.db.audit(self.rid, P.FREE_DRAFT, "LLM_ERROR", err.code, entity=ent, step=task)
-                    limits.append(f"{ent} lỗi {err.code} khi {task.lower()}")
-                    continue
-                if ent not in used:
-                    used.append(ent)
-                return data
-            return {}
+                if answer or not set(errors.values()) & set(OVERLOADED):
+                    break
+            else:
+                patient = False
+            for ent, code in errors.items():
+                failed[ent] += 1
+                limits.append(f"{ent} lỗi {code} khi {task.lower()}")
+            return answer
 
         vi: dict[str, dict[str, str]] = {}
         points: list[dict[str, Any]] = []
