@@ -1,0 +1,17 @@
+[tool.pytest.ini_options]
+pythonpath = ["addon", "tests"]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"
+
+[tool.ruff]
+line-length = 116
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF"]
+# RUF001-003: chữ tiếng Việt và dấu gạch bị coi là ký tự dễ nhầm. S101: assert dùng cho kiểu dữ liệu.
+ignore = ["RUF001", "RUF002", "RUF003", "S101", "S608", "UP031", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501", "SIM117"]
+"addon/app/research/catalog.py" = ["E501"]

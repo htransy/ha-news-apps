@@ -1,0 +1,196 @@
+# ==============================================================================
+# Tech Science Briefing: lịch chạy và thông báo.
+# Chép tệp này vào /config/packages/. Mọi tên bắt đầu bằng tech_science_briefing nên
+# không trùng với phần khác; xóa tệp này và nạp lại YAML là gỡ xong.
+#
+# Home Assistant giữ lịch. App chỉ nhận lệnh qua MQTT và tự khóa để không chạy chồng.
+# Lần đầu, automation "chuẩn bị" đặt giờ 06:15 và bật lịch. Giờ 00:00:00 được hiểu là
+# "chưa cài đặt", muốn chạy nửa đêm hãy đặt 00:01.
+# ==============================================================================
+
+input_boolean:
+  tech_science_briefing_enabled:
+    name: Bản tin KHCN, cho phép chạy theo lịch
+    icon: mdi:calendar-check
+
+input_datetime:
+  tech_science_briefing_time:
+    name: Bản tin KHCN, giờ chạy hằng ngày
+    icon: mdi:clock-outline
+    has_date: false
+    has_time: true
+
+input_text:
+  tech_science_briefing_notify_action:
+    # Tùy chọn. Ví dụ: notify.mobile_app_ten_dien_thoai. Để trống thì chỉ báo trong Home Assistant.
+    name: Bản tin KHCN, dịch vụ gửi thông báo thêm
+    icon: mdi:cellphone-message
+    max: 100
+
+automation:
+  # ---------------------------------------------------------------------------
+  - id: tech_science_briefing_setup
+    alias: Bản tin KHCN, chuẩn bị và đồng bộ lịch
+    description: Đặt giá trị lần đầu, gửi giờ chạy cho app để hiển thị, giữ công tắc hai bên khớp nhau.
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: homeassistant
+        event: start
+        id: khoi_dong
+      - trigger: event
+        event_type: automation_reloaded
+        id: khoi_dong
+      - trigger: state
+        entity_id: input_datetime.tech_science_briefing_time
+        id: gio
+      - trigger: state
+        entity_id: input_boolean.tech_science_briefing_enabled
+        to: ["on", "off"]
+        id: cong_tac_ha
+      - trigger: state
+        entity_id: switch.tech_science_briefing_enabled
+        from: ["on", "off"]
+        to: ["on", "off"]
+        id: cong_tac_app
+      # App vừa trở lại: gửi lại giờ và công tắc.
+      - trigger: state
+        entity_id: switch.tech_science_briefing_enabled
+        from: ["unavailable", "unknown"]
+        to: ["on", "off"]
+        id: khoi_dong
+    actions:
+      - if:
+          - condition: trigger
+            id: khoi_dong
+          - condition: state
+            entity_id: input_datetime.tech_science_briefing_time
+            state: "00:00:00"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.tech_science_briefing_time
+            data:
+              time: "06:15:00"
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.tech_science_briefing_enabled
+      - choose:
+          # Đổi công tắc trong app: chép sang Home Assistant.
+          - conditions:
+              - condition: trigger
+                id: cong_tac_app
+            sequence:
+              - condition: template
+                value_template: >-
+                  {{ trigger.to_state.state != states('input_boolean.tech_science_briefing_enabled') }}
+              - action: "input_boolean.turn_{{ trigger.to_state.state }}"
+                target:
+                  entity_id: input_boolean.tech_science_briefing_enabled
+        # Mọi trường hợp khác: Home Assistant là nguồn đúng, gửi sang app.
+        default:
+          - action: mqtt.publish
+            data:
+              topic: tech_science_briefing/schedule/set
+              payload: "{{ states('input_datetime.tech_science_briefing_time') }}"
+              qos: 1
+              retain: true
+          - condition: template
+            value_template: >-
+              {{ states('switch.tech_science_briefing_enabled') in ['on', 'off'] and
+                 states('switch.tech_science_briefing_enabled')
+                 != states('input_boolean.tech_science_briefing_enabled') }}
+          - action: mqtt.publish
+            data:
+              topic: tech_science_briefing/enabled/set
+              payload: "{{ states('input_boolean.tech_science_briefing_enabled') | upper }}"
+              qos: 1
+
+  # ---------------------------------------------------------------------------
+  - id: tech_science_briefing_daily
+    alias: Bản tin KHCN, chạy hằng ngày
+    description: Gửi lệnh chạy cho app đúng giờ đã đặt. App từ chối nếu đang có lần chạy khác.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: time
+        at: input_datetime.tech_science_briefing_time
+    conditions:
+      - condition: state
+        entity_id: input_boolean.tech_science_briefing_enabled
+        state: "on"
+    actions:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ states('sensor.tech_science_briefing_status') in ['unavailable', 'unknown'] }}
+            sequence:
+              - action: persistent_notification.create
+                data:
+                  notification_id: tech_science_briefing_offline
+                  title: Bản tin KHCN không chạy
+                  message: >-
+                    App Tech Science Briefing không hoạt động lúc
+                    {{ now().strftime('%H:%M ngày %d/%m/%Y') }}. Hãy mở app và xem nhật ký.
+        default:
+          - condition: state
+            entity_id: sensor.tech_science_briefing_status
+            state: ["idle", "approved", "limited", "failed", "cancelled"]
+          - action: mqtt.publish
+            data:
+              topic: tech_science_briefing/cmd/run
+              payload: SCHEDULED
+              qos: 1
+
+  # ---------------------------------------------------------------------------
+  - id: tech_science_briefing_notify
+    alias: Bản tin KHCN, thông báo kết quả
+    description: Báo khi bản tin đạt, chưa đạt hoặc thất bại. Không gửi nội dung bản tin ra ngoài.
+    mode: queued
+    max: 5
+    triggers:
+      - trigger: state
+        entity_id: sensor.tech_science_briefing_status
+        to: ["approved", "limited", "failed"]
+        not_from: ["unavailable", "unknown"]
+    actions:
+      # Trạng thái đổi trước, điểm và lỗi là thực thể khác nên tới sau một nhịp.
+      - delay: "00:00:03"
+      - variables:
+          thu: >-
+            {{ 'Chạy thử với dữ liệu giả lập. '
+               if state_attr('sensor.tech_science_briefing_status', 'dry_run') else '' }}
+          che_do: >-
+            {{ 'Bản Miễn phí' if state_attr('sensor.tech_science_briefing_status', 'run_mode') == 'free'
+               else 'Bản Có phí' }}
+          toi_da: "{{ state_attr('sensor.tech_science_briefing_status', 'score_max') or 50 }}"
+          tieu_de: >-
+            {{ {'approved': 'Bản tin KHCN đã sẵn sàng',
+                'limited': 'Bản tin KHCN chưa đạt chuẩn',
+                'failed': 'Bản tin KHCN thất bại'}[trigger.to_state.state] }}
+          noi_dung: >-
+            {{ thu }} {% if trigger.to_state.state == 'failed' -%}
+            Lý do: {{ states('sensor.tech_science_briefing_last_error') }}
+            {%- else -%}
+            {{ che_do }}: điểm {{ states('sensor.tech_science_briefing_last_score') | float(0) | round(1) }}/{{ toi_da }},
+            bao phủ {{ states('sensor.tech_science_briefing_coverage') }}%.
+            {%- if trigger.to_state.state == 'limited' %}
+            Lý do: {{ states('sensor.tech_science_briefing_last_error') }}
+            {%- endif %}{%- endif %}
+          duong_dan: >-
+            {{ state_attr('sensor.tech_science_briefing_status', 'panel')
+               or '/app/local_tech_science_briefing' }}
+          dich_vu: "{{ states('input_text.tech_science_briefing_notify_action') | trim }}"
+      - action: persistent_notification.create
+        data:
+          notification_id: tech_science_briefing_result
+          title: "{{ tieu_de }}"
+          message: "{{ noi_dung }}\n\n[Mở trình đọc]({{ duong_dan }})"
+      - condition: template
+        value_template: "{{ dich_vu is match('^notify\\.[a-z0-9_]+$') }}"
+      - action: "{{ dich_vu }}"
+        continue_on_error: true
+        data:
+          title: "{{ tieu_de }}"
+          message: "{{ noi_dung }}"

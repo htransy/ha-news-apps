@@ -1,0 +1,28 @@
+name: Kiểm thử Tech Science Briefing
+on:
+  push:
+    branches: [main]
+    paths: ["tech_science_briefing/**", ".github/workflows/tech-science-briefing.yml"]
+  pull_request:
+    paths: ["tech_science_briefing/**", ".github/workflows/tech-science-briefing.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tech_science_briefing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r tests/requirements.txt
+      - run: ruff check addon tests tools
+      - run: bandit -q -r addon/app --skip B101
+      - run: pytest
+      - run: python tools/build_release.py

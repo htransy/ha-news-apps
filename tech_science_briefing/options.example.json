@@ -1,0 +1,22 @@
+{
+  "search_provider": "brave",
+  "search_api_key": "NHAP_KHOA_CUA_BAN",
+  "search_fallback_provider": "none",
+  "llm_provider": "anthropic",
+  "llm_api_key": "NHAP_KHOA_CUA_BAN",
+  "llm_model": "NHAP_TEN_MO_HINH",
+  "critic_provider": "same",
+  "max_runtime_minutes": 60,
+  "max_search_queries": 48,
+  "max_source_fetches": 120,
+  "max_llm_calls": 30,
+  "max_remediation_rounds": 2,
+  "max_concurrent_fetches": 6,
+  "source_fetch_timeout_seconds": 30,
+  "provider_retry_count": 3,
+  "active_context_days": 15,
+  "max_runs_per_day": 3,
+  "source_cache_days": 3,
+  "dry_run": false,
+  "log_level": "info"
+}
