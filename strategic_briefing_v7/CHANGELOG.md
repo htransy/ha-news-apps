@@ -1,4 +1,8 @@
 # Changelog
+## 7.3.1 (24/12/2026)
+- Bản Miễn phí: tin nước ngoài do báo trong nước đăng về đúng mục thế giới, không còn nằm trong mục kinh tế Việt Nam.
+- Mục Hà Nội chỉ nhận chuyện quy hoạch, hạ tầng, giao thông, nhà đất; tin chỉ nhắc tên Hà Nội về mục khác.
+- Tin cùng một chuyện nhưng khác cách viết nhường chỗ cho tin khác. Bỏ tiền tố tên báo ở đầu tóm tắt.
 ## 7.3.0 (23/12/2026)
 - Thanh trượt Miễn phí / Có phí ngay đầu trang Tổng quan, cùng thiết kế với app Bản tin Khoa Học Công Nghệ. Chọn AI miễn phí và 10 tiêu chí cũng hiện ở trang này.
 ## 7.2.0 (23/12/2026)

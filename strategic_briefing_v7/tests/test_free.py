@@ -137,6 +137,44 @@ def test_classify_and_filtered_feed():
     assert news.classify("Tai nạn giao thông", g) == "" and news.classify("Giá vàng", news.Feed("B", "u", intl=True)) == "world"
 
 
+@pytest.mark.parametrize(
+    ("title", "summary", "want"),
+    [
+        # Tin thật ngày 24/12/2026 từng bị xếp sai mục
+        ("Tham vọng tái sử dụng tên lửa của Elon Musk", "Tái sử dụng giúp giảm hơn 90% chi phí và khí thải sản xuất.", "world"),
+        ("Lạm phát tháng 11 của Mỹ tăng lên mức cao nhất kể từ năm 2023", "Chỉ số PCE cốt lõi của Mỹ", "world"),
+        ("Mối lo từ lợi suất trái phiếu siêu thấp của Trung Quốc", "Xu hướng tăng giá không ngừng", "world"),
+        ("Iran mở rộng tấn công tàu chở dầu, rủi ro gián đoạn nguồn cung đang gia tăng", "giá dầu", "world"),
+        ("Doanh nghiệp bay từ TP.HCM ra Hà Nội để kiến nghị gỡ vướng hoàn thuế VAT", "Hội nghị chính sách thuế có điểm cầu tại TP.HCM", "policy"),
+        # Không được đẩy nhầm chuyện trong nước ra mục thế giới
+        ("Tối 23/12, giá vàng giảm nhanh khi thước đo lạm phát Fed vẫn neo cao", "kinh tế Mỹ", "hedge"),
+        ("Giá vàng đi ngang khi thị trường chờ số liệu lạm phát của Mỹ", "", "hedge"),
+        ("Xuất khẩu tôm sang Trung Quốc tăng mạnh", "", "textile"),
+        ("Dệt may lo thuế mới của Mỹ", "", "textile"),
+        ("Thứ trưởng Nguyễn Đức Chi: sẽ sửa thuế", "", "policy"),
+        ("Bất động sản Mỹ Đình tăng giá", "", "policy"),
+        ("Doanh nghiệp Nhật Bản mở nhà máy", "Dự án đặt tại Đồng Nai", "policy"),
+        ("Chốt thời hạn mặt bằng dự án đường song song đường sắt Hà Nội-Lào Cai", "", "hanoi"),
+        ("Công bố phương án tái định cư sơ bộ Dự án Safari Ba Vì", "UBND thành phố Hà Nội", "hanoi"),
+        ("Tiền công chăn nuôi gia công có phải nộp thuế?", "Thuế Hà Nội trả lời", "policy"),
+    ],
+)
+def test_classify_foreign_and_hanoi(title, summary, want):
+    assert news.classify(title, news.Feed("A", "u"), summary) == want
+
+
+def test_same_topic_gives_way_and_byline_removed():
+    mk = lambda t, p, h: news.Item(t, "", f"https://a.vn/{h}", p, False, NOW - timedelta(hours=h), "stocks")  # noqa: E731
+    a = mk("Hòa Phát sắp khởi công dự án chung cư cao cấp hơn 4.000 tỉ tại Hà Nội", "A", 1)
+    b = mk("Hòa Phát sắp khởi công 2 toà tháp cao 28 tầng tại Hà Nội, tổng vốn đầu tư 4.000 tỷ", "B", 2)
+    others = [mk(f"Cổ phiếu {w} {w}a {w}b {w}c", f"P{n}", 3 + n) for n, w in enumerate(WORDS[:7])]
+    got = news.pick([a, b, *others])["stocks"]
+    assert a in got and b not in got and len(got) == 7
+    assert news.pick([a, b])["stocks"] == [a, b]  # mục còn trống thì vẫn giữ
+    raw = rss([("GDP tăng", "(Dân trí) - Kinh tế tăng trưởng", "https://a.vn/1", stamp(1))])
+    assert news.parse_feed(raw, news.Feed("A", "u"), NOW)[0].summary == "Kinh tế tăng trưởng"
+
+
 def test_merge_same_story_and_pick_spreads_publishers():
     mk = lambda t, p, u, h: news.Item(t, "", u, p, False, NOW - timedelta(hours=h), "policy")  # noqa: E731
     m = news.merge([mk("Giá xăng dầu giảm mạnh hôm nay", "A", "https://a.vn/1", 3), mk("Giá xăng dầu giảm mạnh từ hôm nay", "B", "https://b.vn/1", 1)])
