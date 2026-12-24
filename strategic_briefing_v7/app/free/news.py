@@ -64,10 +64,32 @@ RULES = (
     ("policy", r"nghị định|thông tư|dự thảo|Chính phủ|Thủ tướng|Quốc hội|\bGDP\b|lạm phát|đầu tư công|Bộ Tài chính|Ngân hàng Nhà nước|\bthuế\b"),
 )
 WATCH = re.compile(RULES[0][1])
+# Báo trong nước cũng đăng tin thế giới: tiêu đề nói về nước ngoài, cả tiêu đề lẫn tóm tắt không nhắc Việt Nam thì thuộc mục thế giới.
+# Bỏ các chữ hay trùng tên người, địa danh trong nước (Đức, Pháp, Anh, Ý, Mỹ Đình, Phú Mỹ).
+FOREIGN = re.compile(
+    r"(?<!Phú )(?<!Phong )\bMỹ\b(?! (?:Đình|phẩm|thuật|Tho|Đức|Khánh|Lộc|Hào|Thủy|Xuân|Linh))"
+    r"|\bnước (?:Anh|Pháp|Đức|Ý|Nga)\b|\bNga (?:và|-) Ukraine|Ấn Độ|Nhật Bản|Hàn Quốc|Triều Tiên"
+    r"|Trung Quốc|Đài Loan|[Cc]hâu Âu|Trung Đông|Ukraine|\bIran\b|Israel|Vịnh Ba Tư|Nhà Trắng|\bTrump\b|\bPutin\b|Elon Musk|SpaceX|\bTesla\b"
+)
+DOMESTIC = re.compile(
+    r"Việt|\bVN\b|VN-?Index|\bVND\b|TP\.? ?HCM|Hà Nội|Đà Nẵng|Hải Phòng|Cần Thơ|Đồng Nai|Bắc Ninh|Quảng Ninh|Tây Ninh|Hưng Yên|Phú Thọ"
+    r"|Lào Cai|Thanh Hóa|Nghệ An|Khánh Hòa|trong nước|nước ta"
+    r"|Bộ Tài chính(?! Mỹ)|Bộ Công Thương|Ngân hàng Nhà nước|\b(?:HOSE|HNX|UPCoM|FDI)\b"
+)
+# Buôn bán với nước ngoài vẫn là chuyện trong nước: "xuất khẩu tôm sang Trung Quốc".
+TRADE = re.compile(r"dệt may|may mặc|xơ sợi|(?:xuất|nhập) khẩu.* (?:sang|từ|vào) ", re.I)
+# "Hà Nội" thường chỉ là nơi xảy ra; mục này cần đúng chuyện quy hoạch, hạ tầng, giao thông.
+HANOI_TOPIC = re.compile(
+    r"quy hoạch|hạ tầng|giao thông|metro|đường sắt|vành đai|cao tốc|tuyến đường|cầu vượt|cây cầu|xây cầu|cầu (?:Trần Hưng Đạo|Tứ Liên|Ngọc Hồi|Thượng Cát)"
+    r"|hầm chui|khu đô thị|chung cư|nhà ở"
+    r"|tái định cư|giải phóng mặt bằng|đất đai|giá đất|sông Hồng|sân bay|xe buýt|ùn tắc|đầu tư công",
+    re.I,
+)
 # Chỉ dùng để xếp tin quan trọng lên trước, không dùng để loại tin.
 WEIGHTY = re.compile(
     r"nghị định|thông tư|nghị quyết|dự thảo|Quốc hội|Thủ tướng|GDP|lạm phát|tăng trưởng|đầu tư công|Ngân hàng Nhà nước|tín dụng|thuế|VN-?Index|khối ngoại"
-    r"|quy hoạch|metro|vành đai|đường sắt|cầu Trần Hưng Đạo|Trump|Trung Quốc|Ukraine|Iran|Israel|Triều Tiên|Biển Đông|trừng phạt|tên lửa"
+    r"|quy hoạch|metro|vành đai|đường sắt|cầu Trần Hưng Đạo|Trump|Trung Quốc|Ukraine|Iran|Israel|Triều Tiên|Biển Đông|trừng phạt"
+    r"|(?:phóng|bắn|tấn công).{0,20}tên lửa|tên lửa đạn đạo"
     r"|\b(?:Fed|FOMC|ECB|OPEC|tariffs?|inflation|interest rates?|central bank|recession|economy|sanctions?|oil|bonds?|China|trade|exports?|stocks?)\b",
     re.I,
 )
@@ -84,6 +106,9 @@ class Item:
     section: str
     also: set[str] = field(default_factory=set)  # các báo khác đăng cùng chuyện
     sid: str = ""
+
+
+BYLINE = re.compile(r"^\s*\((?:Dân trí|NLĐO|PLO|TNO|TTO|Chinhphu\.vn)\)\s*[-–:]\s*")
 
 
 def parse_date(text: str) -> datetime | None:
@@ -104,12 +129,22 @@ def parse_date(text: str) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=VN)
 
 
-def classify(text: str, feed: Feed) -> str:
+def classify(title: str, feed: Feed, summary: str = "") -> str:
     if feed.intl:
         return "world"
+    text = f"{title} {summary}"
+    abroad = bool(FOREIGN.search(title)) and not DOMESTIC.search(text)
     for key, rx in RULES:
-        if re.search(rx, text, 0 if key == "stocks" and "ACB" in rx else re.I):
-            return key
+        if not re.search(rx, text, 0 if key == "stocks" and "ACB" in rx else re.I):
+            continue
+        if key == "hanoi" and not (HANOI_TOPIC.search(title) or (re.search(rx, title, re.I) and HANOI_TOPIC.search(text))):
+            continue
+        # Giá vàng, dầu, lãi suất vẫn ở mục riêng dù là tin nước ngoài, miễn là chính tiêu đề nói tới.
+        if abroad and not WATCH.search(title) and not (key == "hedge" and re.search(rx, title, re.I)) and not (key == "textile" and TRADE.search(title)):
+            continue
+        return key
+    if abroad:
+        return "world"
     return "" if feed.filtered else "policy"
 
 
@@ -122,13 +157,13 @@ def parse_feed(raw: str, feed: Feed, now: datetime) -> list[Item]:
             continue
         val = {c.tag.rsplit("}", 1)[-1]: (c.text or "") for c in it}
         title = strip_html(html.unescape(val.get("title", "")))[:250]
-        summary = strip_html(html.unescape(val.get("description", "")))[:300]
+        summary = BYLINE.sub("", strip_html(html.unescape(val.get("description", ""))))[:300]
         url, when = val.get("link", "").strip(), parse_date(val.get("pubDate") or val.get("date") or "")
         if not title or not when or not syntactically_public(url) or re.search(r"[<>\s]", url):
             continue
         if not now - WINDOW <= when <= now + timedelta(minutes=10) or looks_injected(f"{title} {summary}"):
             continue
-        if sec := classify(f"{title} {summary}", feed):
+        if sec := classify(title, feed, summary):
             out.append(Item(title, summary, url, feed.publisher, feed.intl, when, sec))
     return out
 
@@ -152,6 +187,12 @@ def merge(items: list[Item]) -> list[Item]:
     return [k[0] for k in kept]
 
 
+def same_topic(a: str, b: str) -> bool:
+    """Lỏng hơn merge: cùng một chuyện, khác cách viết. Chỉ để nhường chỗ cho tin khác, không xóa tin."""
+    x, y = words(a), words(b)
+    return min(len(x), len(y)) >= 5 and len(x & y) / min(len(x), len(y)) >= 0.55
+
+
 PROMO = re.compile(r"trúng (?:thưởng|iPhone|xe|vàng)|trúng .*(?:iPhone|thưởng)|khuyến mãi|quà tặng|cuộc thi|bốc thăm|ưu đãi thẻ", re.I)
 
 
@@ -160,17 +201,23 @@ def rank(it: Item) -> tuple[int, int, int, int, datetime]:
 
 
 def pick(items: list[Item]) -> dict[str, list[Item]]:
-    """Mỗi mục có hạn mức, mỗi báo chiếm tối đa một nửa mục để không lệch về một nguồn."""
+    """Mỗi mục có hạn mức, mỗi báo chiếm tối đa một nửa mục để không lệch về một nguồn.
+
+    Tin lặp chuyện đã có chỉ được lấy khi mục còn trống.
+    """
     out: dict[str, list[Item]] = {}
     for key, (_, limit) in SECTIONS.items():
         pool = sorted((i for i in items if i.section == key), key=rank, reverse=True)
         chosen: list[Item] = []
-        for strict in (True, False):
+        for spread, fresh in ((True, True), (False, True), (False, False)):
             for it in pool:
                 if len(chosen) >= limit:
                     break
-                if it not in chosen and (not strict or sum(c.publisher == it.publisher for c in chosen) < (limit + 1) // 2):
-                    chosen.append(it)
+                if it in chosen or (spread and sum(c.publisher == it.publisher for c in chosen) >= (limit + 1) // 2):
+                    continue
+                if fresh and any(same_topic(it.title, c.title) for c in chosen):
+                    continue
+                chosen.append(it)
         out[key] = chosen
     return out
 
